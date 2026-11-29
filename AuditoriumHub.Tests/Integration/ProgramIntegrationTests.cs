@@ -211,8 +211,8 @@ public sealed class ProgramIntegrationTests
         });
         Assert.Equal(data.AddHours(9), rezerwacjaService.PobierzRezerwacje(1)!.DataOd);
         Assert.Equal("Nowy termin wykładu", rezerwacjaService.PobierzRezerwacje(1)!.Cel);
-        Assert.Single(context.UnitOfWork.HistoriaRezerwacji.GetAll()
-            .Where(h => h.RezerwacjaId == 1 && h.RodzajOperacji == "EDYCJA"));
+        Assert.Single(context.UnitOfWork.HistoriaRezerwacji.GetAll(),
+            h => h.RezerwacjaId == 1 && h.RodzajOperacji == "EDYCJA");
 
         rezerwacjaService.EdytujRezerwacje(new Rezerwacja
         {
@@ -229,8 +229,8 @@ public sealed class ProgramIntegrationTests
 
         rezerwacjaService.AnulujRezerwacje(1);
         Assert.Equal(StatusRezerwacji.Anulowana, rezerwacjaService.PobierzRezerwacje(1)!.Status);
-        Assert.Single(context.UnitOfWork.HistoriaRezerwacji.GetAll()
-            .Where(h => h.RezerwacjaId == 1 && h.RodzajOperacji == "ANULOWANIE"));
+        Assert.Single(context.UnitOfWork.HistoriaRezerwacji.GetAll(),
+            h => h.RezerwacjaId == 1 && h.RodzajOperacji == "ANULOWANIE");
         Assert.Throws<InvalidOperationException>(() => rezerwacjaService.AnulujRezerwacje(1));
         rezerwacjaService.UtworzRezerwacje(rezerwacja2);
         Assert.Equal(StatusRezerwacji.Aktywna, rezerwacjaService.PobierzRezerwacje(2)!.Status);

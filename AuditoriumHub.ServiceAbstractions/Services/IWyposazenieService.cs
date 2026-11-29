@@ -13,9 +13,13 @@ namespace AuditoriumHub.ServiceAbstractions.Services
         List<Wyposazenie> PobierzWszystkieWyposazenia();
 
         void DodajWyposazenieDoSali(int salaId, int wyposazenieId, int ilosc);
+        void ZmienIloscWyposazeniaWSali(int salaId, int wyposazenieId, int ilosc);
 
         void UsunWyposazenieZSali(int salaId, int wyposazenieId);
 
         List<WyposazenieSali> PobierzWyposazenieSali(int salaId);
+        List<Sala> ZnajdzSalePoWyposazeniu(
+            IReadOnlyDictionary<int, int> wymaganeWyposazenie,
+            bool tylkoAktywne = true);
     }
 }

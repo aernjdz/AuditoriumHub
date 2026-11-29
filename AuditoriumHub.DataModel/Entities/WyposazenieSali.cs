@@ -13,7 +13,9 @@ namespace AuditoriumHub.DataModel.Entities
 
         public  void ZmienIlosc(int ilosc)
         {
-            if (ilosc < 0) throw new ArgumentOutOfRangeException(nameof(ilosc));
+            if (ilosc <= 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(ilosc), "Ilość wyposażenia musi być większa od zera.");
             Ilosc = ilosc;
         }
 

@@ -1,81 +1,253 @@
-﻿
-using AuditoriumHub.DataModel.Entities;
+﻿using AuditoriumHub.DataModel.Entities;
 using AuditoriumHub.DataModel.Enums;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
-  public class HarmonogramService : IHarmonogramService
-  {
+    public class HarmonogramService : IHarmonogramService
+    {
         private readonly IUnitOfWork _unitOfWork;
 
         public HarmonogramService(IUnitOfWork unitOfWork)
         {
             _unitOfWork = unitOfWork;
         }
-        public List<Rezerwacja> PobierzDzienny(DateTime data)
-        {
-            DateTime poczatek = data.Date;
-            DateTime koniec = poczatek.AddDays(1);
 
-            return _unitOfWork.Rezerwacje.GetAll()
-                .Where(r => r.Status == StatusRezerwacji.Aktywna)
-                .Where(r => r.DataOd < koniec &&
-                            r.DataDo > poczatek)
-                .OrderBy(r => r.DataOd)
+        public List<Rezerwacja> PobierzDzienny(
+            DateTime data,
+            int? budynekId = null,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            return PobierzWZakresie(
+                data.Date,
+                data.Date.AddDays(1),
+                budynekId,
+                null,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco);
+        }
+
+        public List<Rezerwacja> PobierzTygodniowy(
+            DateTime data,
+            int? budynekId = null,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            var dniOdPoniedzialku = ((int)data.DayOfWeek + 6) % 7;
+            var poczatek = data.Date.AddDays(-dniOdPoniedzialku);
+
+            return PobierzWZakresie(
+                poczatek,
+                poczatek.AddDays(7),
+                budynekId,
+                null,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco);
+        }
+
+        public List<Rezerwacja> PobierzDlaSali(
+            int salaId,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            SprawdzSale(salaId);
+
+            return PobierzWZakresie(
+                null,
+                null,
+                null,
+                salaId,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco);
+        }
+
+        public List<Rezerwacja> PobierzDlaSaliDzien(
+            int salaId,
+            DateTime data,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            SprawdzSale(salaId);
+
+            return PobierzWZakresie(
+                data.Date,
+                data.Date.AddDays(1),
+                null,
+                salaId,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco);
+        }
+
+        public List<Rezerwacja> PobierzDlaSaliTydzien(
+            int salaId,
+            DateTime data,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            SprawdzSale(salaId);
+            var dniOdPoniedzialku = ((int)data.DayOfWeek + 6) % 7;
+            var poczatek = data.Date.AddDays(-dniOdPoniedzialku);
+
+            return PobierzWZakresie(
+                poczatek,
+                poczatek.AddDays(7),
+                null,
+                salaId,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco);
+        }
+
+        public List<Rezerwacja> PobierzDlaUzytkownika(
+            int uzytkownikId,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            if (_unitOfWork.Uzytkownicy.GetById(uzytkownikId) == null)
+                throw new InvalidOperationException("Użytkownik nie istnieje.");
+
+            return PobierzWZakresie(
+                null,
+                null,
+                null,
+                null,
+                StatusRezerwacji.Aktywna,
+                numerStrony,
+                rozmiarStrony,
+                malejaco,
+                rezerwacja => rezerwacja.UzytkownikId == uzytkownikId);
+        }
+
+        public List<Rezerwacja> PobierzHistorieAnulowanych(
+            int? budynekId = null,
+            int? salaId = null,
+            int? uzytkownikId = null,
+            int numerStrony = 1,
+            int rozmiarStrony = 50,
+            bool malejaco = false)
+        {
+            if (salaId.HasValue)
+                SprawdzSale(salaId.Value);
+            SprawdzBudynek(budynekId);
+            if (uzytkownikId.HasValue &&
+                _unitOfWork.Uzytkownicy.GetById(uzytkownikId.Value) == null)
+            {
+                throw new InvalidOperationException("Użytkownik nie istnieje.");
+            }
+
+            return PobierzWZakresie(
+                null,
+                null,
+                budynekId,
+                salaId,
+                StatusRezerwacji.Anulowana,
+                numerStrony,
+                rozmiarStrony,
+                malejaco,
+                rezerwacja => !uzytkownikId.HasValue ||
+                              rezerwacja.UzytkownikId == uzytkownikId.Value);
+        }
+
+        private List<Rezerwacja> PobierzWZakresie(
+            DateTime? poczatek,
+            DateTime? koniec,
+            int? budynekId,
+            int? salaId,
+            StatusRezerwacji status,
+            int numerStrony,
+            int rozmiarStrony,
+            bool malejaco,
+            Func<Rezerwacja, bool>? dodatkowyFiltr = null)
+        {
+            WalidujPaginacje(numerStrony, rozmiarStrony);
+            SprawdzBudynek(budynekId);
+
+            var rezerwacje = _unitOfWork.Rezerwacje.GetAll()
+                .Where(r => r.Status == status);
+
+            if (poczatek.HasValue && koniec.HasValue)
+            {
+                rezerwacje = rezerwacje.Where(r =>
+                    r.DataOd < koniec.Value && r.DataDo > poczatek.Value);
+            }
+
+            if (salaId.HasValue)
+                rezerwacje = rezerwacje.Where(r => r.SalaId == salaId.Value);
+
+            if (budynekId.HasValue)
+            {
+                var saleBudynku = _unitOfWork.Sale.GetAll()
+                    .Where(s => s.BudynekId == budynekId.Value)
+                    .Select(s => s.Id)
+                    .ToHashSet();
+                rezerwacje = rezerwacje.Where(r => saleBudynku.Contains(r.SalaId));
+            }
+
+            if (dodatkowyFiltr != null)
+                rezerwacje = rezerwacje.Where(dodatkowyFiltr);
+
+            var posortowane = malejaco
+                ? rezerwacje.OrderByDescending(r => r.DataOd).ThenByDescending(r => r.Id)
+                : rezerwacje.OrderBy(r => r.DataOd).ThenBy(r => r.Id);
+
+            return posortowane
+                .Skip((numerStrony - 1) * rozmiarStrony)
+                .Take(rozmiarStrony)
                 .ToList();
         }
 
-        public List<Rezerwacja> PobierzTygodniowy(DateTime data)
+        private void SprawdzBudynek(int? budynekId)
         {
-            int dniOdPoniedzialku =
-                ((int)data.DayOfWeek + 6) % 7;
-
-            DateTime poczatek =
-                data.Date.AddDays(-dniOdPoniedzialku);
-
-            DateTime koniec = poczatek.AddDays(7);
-
-            return _unitOfWork.Rezerwacje.GetAll()
-                .Where(r => r.Status == StatusRezerwacji.Aktywna)
-                .Where(r => r.DataOd < koniec &&
-                            r.DataDo > poczatek)
-                .OrderBy(r => r.DataOd)
-                .ToList();
+            if (budynekId.HasValue &&
+                _unitOfWork.Budynki.GetById(budynekId.Value) == null)
+            {
+                throw new InvalidOperationException("Budynek nie istnieje.");
+            }
         }
 
-        public List<Rezerwacja> PobierzDlaSali(int salaId)
+        private void SprawdzSale(int salaId)
         {
-            return _unitOfWork.Rezerwacje.GetAll()
-                .Where(r => r.SalaId == salaId &&
-                            r.Status == StatusRezerwacji.Aktywna)
-                .OrderBy(r => r.DataOd)
-                .ToList();
+            if (_unitOfWork.Sale.GetById(salaId) == null)
+                throw new InvalidOperationException("Sala nie istnieje.");
         }
 
-        public List<Rezerwacja> PobierzDlaUzytkownika(int uzytkownikId)
+        private static void WalidujPaginacje(int numerStrony, int rozmiarStrony)
         {
-            return _unitOfWork.Rezerwacje.GetAll()
-                .Where(r => r.UzytkownikId == uzytkownikId &&
-                            r.Status == StatusRezerwacji.Aktywna)
-                .OrderBy(r => r.DataOd)
-                .ToList();
+            if (numerStrony <= 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(numerStrony), "Numer strony musi być większy od zera.");
+            if (rozmiarStrony <= 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(rozmiarStrony), "Rozmiar strony musi być większy od zera.");
         }
     }
 }
 
 /*
- * TODO: HarmonogramService - przyszłe usprawnienia
+ * Zrealizowano:
+ * 1. Filtrowanie harmonogramu według budynku.
+ * 2. Harmonogram konkretnej sali w wybranym dniu lub tygodniu.
+ * 3. Osobny widok historii anulowanych rezerwacji.
+ * 4. Paginację i sortowanie wyników.
+ * 5. Testy przejścia przez północ oraz granicy tygodnia.
  *
- * 1. Dodać filtrowanie harmonogramu według budynku.
- * 2. Dodać pobieranie harmonogramu konkretnej sali
- *    w wybranym dniu lub tygodniu.
- * 3. Dodać możliwość uwzględniania anulowanych rezerwacji
- *    w widoku historii.
- * 4. Dodać paginację i sortowanie wyników.
- * 5. Dodać testy rezerwacji przechodzących przez północ
- *    oraz granicę tygodnia.
- * 6. Podczas przejścia na EF Core przenieść filtrowanie
- *    do zapytań wykonywanych przez bazę danych.
+ * Do wykonania podczas migracji na EF Core:
+ * 6. Przeniesienie filtrowania do zapytań wykonywanych przez bazę danych.
  */

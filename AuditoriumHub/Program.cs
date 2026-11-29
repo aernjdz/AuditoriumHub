@@ -297,6 +297,64 @@ Test("Wyszukiwanie po nazwisku", () =>
     Sprawdz(wynik.Count == 1, "Nie znaleziono użytkownika.");
 });
 
+Test("Normalizacja emaila i wyszukiwanie wielokryterialne", () =>
+{
+    Sprawdz(prowadzacy.Email == "jan@example.com",
+        "Email nie został znormalizowany.");
+
+    var wynik = uzytkownikService.ZnajdzUzytkownikow(
+        email: "JAN@EXAMPLE.COM", rola: "Prowadzacy", tylkoAktywni: true);
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 1,
+        "Niepoprawne wyszukiwanie wielokryterialne.");
+});
+
+Test("Odrzucenie niepoprawnego emaila", () =>
+{
+    OczekujWyjatku<ArgumentException>(() =>
+        uzytkownikService.DodajUzytkownika(new Prowadzacy
+        {
+            Id = 3,
+            Imie = "Test",
+            Nazwisko = "Błędny",
+            Email = "niepoprawny-email"
+        }));
+});
+
+Test("Dodawanie drugiego aktywnego użytkownika", () =>
+{
+    uzytkownikService.DodajUzytkownika(new Prowadzacy
+    {
+        Id = 2,
+        Imie = "Adam",
+        Nazwisko = "Nowak",
+        Email = "adam@example.com",
+        CzyAktywny = true
+    });
+
+    Sprawdz(uzytkownikService.PobierzUzytkownika(2)?.CzyAktywny == true,
+        "Nie dodano drugiego użytkownika.");
+});
+
+Test("Dezaktywacja i ponowna aktywacja użytkownika", () =>
+{
+    uzytkownikService.DezaktywujUzytkownika(2);
+    Sprawdz(uzytkownikService.PobierzUzytkownika(2)?.CzyAktywny == false,
+        "Nie dezaktywowano użytkownika.");
+
+    uzytkownikService.AktywujUzytkownika(2);
+    Sprawdz(uzytkownikService.PobierzUzytkownika(2)?.CzyAktywny == true,
+        "Nie aktywowano ponownie użytkownika.");
+});
+
+Test("Zmiana roli użytkownika", () =>
+{
+    uzytkownikService.ZmienRole(2, "Administrator");
+
+    Sprawdz(uzytkownikService.PobierzUzytkownika(2) is Administrator,
+        "Nie zmieniono roli użytkownika.");
+});
+
 // =======================================
 // 4. WYPOSAZENIE
 // =======================================
@@ -320,6 +378,17 @@ Test("Dodawanie wyposażenia", () =>
         "Nie dodano wyposażenia.");
 });
 
+Test("Odrzucenie zduplikowanej nazwy wyposażenia", () =>
+{
+    OczekujWyjatku<InvalidOperationException>(() =>
+        wyposazenieService.DodajWyposazenie(new Wyposazenie
+        {
+            Id = 2,
+            Nazwa = "  projektor ",
+            Opis = "Duplikat"
+        }));
+});
+
 Test("Przypisanie wyposażenia do sali", () =>
 {
     wyposazenieService.DodajWyposazenieDoSali(1, 1, 2);
@@ -329,6 +398,30 @@ Test("Przypisanie wyposażenia do sali", () =>
     Sprawdz(
         wynik.Count == 1 && wynik[0].Ilosc == 2,
         "Nie przypisano wyposażenia.");
+});
+
+Test("Zmiana ilości wyposażenia w sali", () =>
+{
+    wyposazenieService.ZmienIloscWyposazeniaWSali(1, 1, 3);
+
+    Sprawdz(
+        wyposazenieService.PobierzWyposazenieSali(1)[0].Ilosc == 3,
+        "Nie zmieniono ilości wyposażenia.");
+});
+
+Test("Wyszukiwanie sal po wymaganym wyposażeniu", () =>
+{
+    var wynik = wyposazenieService.ZnajdzSalePoWyposazeniu(
+        new Dictionary<int, int> { [1] = 3 });
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 1,
+        "Nie znaleziono sali z wymaganym wyposażeniem.");
+});
+
+Test("Odrzucenie nieprawidłowej ilości wyposażenia", () =>
+{
+    OczekujWyjatku<ArgumentOutOfRangeException>(() =>
+        wyposazenieService.ZmienIloscWyposazeniaWSali(1, 1, 0));
 });
 
 Test("Wyszukiwanie wolnej sali z wymaganym wyposażeniem", () =>
@@ -381,6 +474,17 @@ Test("Tworzenie rezerwacji", () =>
         rezerwacjaService.PobierzRezerwacje(1)?.Status
             == StatusRezerwacji.Aktywna,
         "Rezerwacja nie jest aktywna.");
+});
+
+Test("Zapisywanie historii utworzenia rezerwacji", () =>
+{
+    var historia = unitOfWork.HistoriaRezerwacji.GetAll();
+
+    Sprawdz(historia.Count == 1, "Nie zapisano historii utworzenia.");
+    Sprawdz(historia[0].RezerwacjaId == 1
+        && historia[0].RodzajOperacji == "UTWORZENIE"
+        && historia[0].UzytkownikId == 1,
+        "Historia utworzenia ma niepoprawne dane.");
 });
 
 Test("Blokowanie zmniejszenia pojemności sali z rezerwacją", () =>
@@ -461,6 +565,38 @@ Test("Edycja terminu własnej rezerwacji", () =>
         "Nie zmieniono celu.");
 });
 
+Test("Zapisywanie historii edycji rezerwacji", () =>
+{
+    Sprawdz(
+        unitOfWork.HistoriaRezerwacji.GetAll()
+            .Count(h => h.RezerwacjaId == 1 && h.RodzajOperacji == "EDYCJA") == 1,
+        "Nie zapisano historii edycji.");
+});
+
+Test("Zmiana użytkownika rezerwacji", () =>
+{
+    rezerwacjaService.EdytujRezerwacje(new Rezerwacja
+    {
+        Id = 1,
+        SalaId = 1,
+        UzytkownikId = 2,
+        DataOd = data.AddHours(9),
+        DataDo = data.AddHours(11),
+        Cel = "Rezerwacja przekazana"
+    });
+
+    Sprawdz(rezerwacjaService.PobierzRezerwacje(1)?.UzytkownikId == 2,
+        "Nie zmieniono użytkownika rezerwacji.");
+});
+
+Test("Historia zmiany użytkownika rezerwacji", () =>
+{
+    Sprawdz(
+        unitOfWork.HistoriaRezerwacji.GetAll()
+            .Count(h => h.RezerwacjaId == 1 && h.RodzajOperacji == "EDYCJA") == 2,
+        "Nie zapisano historii zmiany użytkownika.");
+});
+
 Test("Anulowanie rezerwacji", () =>
 {
     rezerwacjaService.AnulujRezerwacje(1);
@@ -469,6 +605,14 @@ Test("Anulowanie rezerwacji", () =>
         rezerwacjaService.PobierzRezerwacje(1)?.Status
             == StatusRezerwacji.Anulowana,
         "Nie anulowano rezerwacji.");
+});
+
+Test("Zapisywanie historii anulowania rezerwacji", () =>
+{
+    Sprawdz(
+        unitOfWork.HistoriaRezerwacji.GetAll()
+            .Count(h => h.RezerwacjaId == 1 && h.RodzajOperacji == "ANULOWANIE") == 1,
+        "Nie zapisano historii anulowania.");
 });
 
 Test("Blokowanie ponownego anulowania", () =>
@@ -524,6 +668,72 @@ Test("Harmonogram użytkownika", () =>
     Sprawdz(
         wynik.Count == 1 && wynik[0].Id == 2,
         "Niepoprawny harmonogram użytkownika.");
+});
+
+Test("Filtrowanie harmonogramu według budynku", () =>
+{
+    var wynik = harmonogramService.PobierzDzienny(data, budynekId: 1);
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 2,
+        "Niepoprawne filtrowanie harmonogramu według budynku.");
+});
+
+Test("Harmonogram sali w wybranym dniu i tygodniu", () =>
+{
+    var dzienny = harmonogramService.PobierzDlaSaliDzien(1, data);
+    var tygodniowy = harmonogramService.PobierzDlaSaliTydzien(1, data);
+
+    Sprawdz(dzienny.Count == 1 && dzienny[0].Id == 2,
+        "Niepoprawny harmonogram dnia sali.");
+    Sprawdz(tygodniowy.Count == 1 && tygodniowy[0].Id == 2,
+        "Niepoprawny harmonogram tygodnia sali.");
+});
+
+Test("Historia anulowanych rezerwacji", () =>
+{
+    var wynik = harmonogramService.PobierzHistorieAnulowanych(
+        budynekId: 1, salaId: 1, uzytkownikId: 2);
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 1,
+        "Niepoprawna historia anulowanych rezerwacji.");
+});
+
+Test("Sortowanie malejące i paginacja harmonogramu", () =>
+{
+    var wynik = harmonogramService.PobierzDlaSali(
+        1, numerStrony: 1, rozmiarStrony: 1, malejaco: true);
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 2,
+        "Niepoprawne sortowanie lub paginacja.");
+});
+
+Test("Rezerwacja przechodząca przez północ", () =>
+{
+    rezerwacjaService.UtworzRezerwacje(new Rezerwacja
+    {
+        Id = 3,
+        SalaId = 1,
+        UzytkownikId = 2,
+        DataOd = data.AddDays(1).AddHours(23),
+        DataDo = data.AddDays(2).AddHours(1),
+        Cel = "Wydarzenie nocne"
+    });
+
+    var wynik = harmonogramService.PobierzDzienny(data.AddDays(2));
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 3,
+        "Nie znaleziono rezerwacji przechodzącej przez północ.");
+});
+
+Test("Granica tygodnia", () =>
+{
+    var tydzienPoprzedni = harmonogramService.PobierzTygodniowy(data);
+    var tydzienNastepny = harmonogramService.PobierzTygodniowy(data.AddDays(7));
+
+    Sprawdz(tydzienPoprzedni.Count == 2,
+        "Rezerwacja nocna nie znajduje się w poprawnym tygodniu.");
+    Sprawdz(tydzienNastepny.Count == 0,
+        "Rezerwacja została przypisana do niepoprawnego tygodnia.");
 });
 
 // =======================================

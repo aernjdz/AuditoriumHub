@@ -18,7 +18,7 @@ namespace AuditoriumHub.ServiceAbstractions.Services
             int pojemnosc,
             int? budynekId = null,
             IReadOnlyDictionary<int, int>? wymaganeWyposazenie = null);
-
+        
         List<Sala> ZnajdzSale(
             string? numer = null,
             int? budynekId = null,

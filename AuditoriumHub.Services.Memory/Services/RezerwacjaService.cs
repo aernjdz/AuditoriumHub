@@ -2,10 +2,14 @@
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.DataModel.Enums;
 using AuditoriumHub.DataModel.Entities;
+using AuditoriumHub.DataModel.Entities.Users;
+
 namespace AuditoriumHub.Services.Memory.Services
 {
     public class RezerwacjaService : IRezerwacjaService
     {
+        public const int MaksymalnaDlugoscCelu = 500;
+
         private readonly IUnitOfWork _unitOfWork;
 
         public RezerwacjaService(IUnitOfWork unitOfWork)
@@ -15,164 +19,231 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public bool SprawdzKonflikt(int salaId, DateTime od, DateTime doDaty)
         {
-           if (od >= doDaty) throw new ArgumentException(
-                    "Nieprawidłowy przedział czasu.");
-            return _unitOfWork.Rezerwacje.GetAll().Any(r => 
+            WalidujTermin(od, doDaty);
+
+            return _unitOfWork.Rezerwacje.GetAll().Any(r =>
                 r.SalaId == salaId &&
                 r.Status == StatusRezerwacji.Aktywna &&
-                od < r.DataDo && r.DataOd < doDaty
-            );
+                od < r.DataDo && r.DataOd < doDaty);
         }
-        public void UtworzRezerwacje(Rezerwacja rezerwacja)
+
+        public void UtworzRezerwacje(
+            Rezerwacja rezerwacja,
+            int? wykonujacyUzytkownikId = null)
         {
             ArgumentNullException.ThrowIfNull(rezerwacja);
-            var sala = _unitOfWork.Sale.GetById(rezerwacja.SalaId);
-            if (sala == null) throw new InvalidOperationException(
-                $"Sala o Id {rezerwacja.SalaId} nie istnieje.");
-            if (!sala.CzyAktywna) throw new InvalidOperationException(
-                $"Sala o Id {rezerwacja.SalaId} jest nieaktywna.");
-            var uzytkownik = _unitOfWork.Uzytkownicy
-    .GetById(rezerwacja.UzytkownikId);
 
-            if (uzytkownik == null)
-                throw new InvalidOperationException(
-                    "Użytkownik nie istnieje.");
+            var sala = PobierzAktywnaSale(rezerwacja.SalaId);
+            var uzytkownik = PobierzAktywnegoUzytkownika(rezerwacja.UzytkownikId);
+            var wykonujacy = PobierzWykonujacego(
+                wykonujacyUzytkownikId, uzytkownik);
 
-            if (!uzytkownik.CzyAktywny)
+            WalidujRezerwacje(rezerwacja);
+            if (SprawdzKonflikt(rezerwacja.SalaId, rezerwacja.DataOd, rezerwacja.DataDo))
                 throw new InvalidOperationException(
-                    "Użytkownik jest nieaktywny.");
-            if (SprawdzKonflikt(rezerwacja.SalaId, rezerwacja.DataOd, rezerwacja.DataDo)) throw new InvalidOperationException(
-                $"Sala o Id {rezerwacja.SalaId} jest już zarezerwowana w tym przedziale czasu.");
+                    $"Sala o Id {rezerwacja.SalaId} jest już zarezerwowana w tym przedziale czasu.");
+
+            var historia = UtworzHistorie(
+                rezerwacja.Id,
+                wykonujacy.Id,
+                "UTWORZENIE",
+                $"Utworzono rezerwację sali {rezerwacja.SalaId}.");
+
             rezerwacja.Status = StatusRezerwacji.Aktywna;
             rezerwacja.Sala = sala;
+            _unitOfWork.Rezerwacje.Add(rezerwacja);
+            DodajHistorie(historia);
             if (!sala.Rezerwacje.Contains(rezerwacja))
                 sala.Rezerwacje.Add(rezerwacja);
-            _unitOfWork.Rezerwacje.Add(rezerwacja);
+
             _unitOfWork.SaveChanges();
         }
 
-
-
-        public void EdytujRezerwacje(Rezerwacja rezerwacja)
+        public void EdytujRezerwacje(
+            Rezerwacja rezerwacja,
+            int? wykonujacyUzytkownikId = null)
         {
             ArgumentNullException.ThrowIfNull(rezerwacja);
 
-            var existing = _unitOfWork.Rezerwacje.GetById(rezerwacja.Id);
-
-            if (existing == null)
-                throw new InvalidOperationException(
-                    "Rezerwacja nie istnieje.");
+            var existing = _unitOfWork.Rezerwacje.GetById(rezerwacja.Id)
+                ?? throw new InvalidOperationException("Rezerwacja nie istnieje.");
 
             if (existing.Status != StatusRezerwacji.Aktywna)
                 throw new InvalidOperationException(
                     "Nie można edytować anulowanej rezerwacji.");
 
-            if (rezerwacja.DataOd >= rezerwacja.DataDo)
-                throw new ArgumentException(
-                    "Nieprawidłowy przedział czasu.");
+            var nowaSala = PobierzAktywnaSale(rezerwacja.SalaId);
+            var nowyUzytkownik = PobierzAktywnegoUzytkownika(rezerwacja.UzytkownikId);
+            var wykonujacy = PobierzWykonujacego(
+                wykonujacyUzytkownikId, nowyUzytkownik);
+            WalidujRezerwacje(rezerwacja);
 
-            
-            var sala = _unitOfWork.Sale.GetById(rezerwacja.SalaId);
-
-            if (sala == null)
-                throw new InvalidOperationException(
-                    "Wybrana sala nie istnieje.");
-
-            if (!sala.CzyAktywna)
-                throw new InvalidOperationException(
-                    "Wybrana sala jest nieaktywna.");
-
-            var poprzedniaSala = _unitOfWork.Sale.GetById(existing.SalaId);
-
-         
-            bool konflikt = _unitOfWork.Rezerwacje.GetAll()
-                .Any(r =>
-                    r.Id != existing.Id &&
-                    r.SalaId == rezerwacja.SalaId &&
-                    r.Status == StatusRezerwacji.Aktywna &&
-                    rezerwacja.DataOd < r.DataDo &&
-                    r.DataOd < rezerwacja.DataDo);
+            bool konflikt = _unitOfWork.Rezerwacje.GetAll().Any(r =>
+                r.Id != existing.Id &&
+                r.SalaId == rezerwacja.SalaId &&
+                r.Status == StatusRezerwacji.Aktywna &&
+                rezerwacja.DataOd < r.DataDo &&
+                r.DataOd < rezerwacja.DataDo);
 
             if (konflikt)
                 throw new InvalidOperationException(
                     "Sala jest już zarezerwowana w tym terminie.");
 
-           
+            var poprzedniaSala = _unitOfWork.Sale.GetById(existing.SalaId);
+            var historia = UtworzHistorie(
+                existing.Id,
+                wykonujacy.Id,
+                "EDYCJA",
+                $"Zmieniono rezerwację: sala {existing.SalaId} -> {rezerwacja.SalaId}, " +
+                $"użytkownik {existing.UzytkownikId} -> {rezerwacja.UzytkownikId}.");
+
             existing.SalaId = rezerwacja.SalaId;
-            if (poprzedniaSala != null && poprzedniaSala.Id != sala.Id)
-                poprzedniaSala.Rezerwacje.Remove(existing);
-            existing.Sala = sala;
-            if (!sala.Rezerwacje.Contains(existing))
-                sala.Rezerwacje.Add(existing);
+            existing.UzytkownikId = rezerwacja.UzytkownikId;
+            existing.Sala = nowaSala;
             existing.ZmienTermin(rezerwacja.DataOd, rezerwacja.DataDo);
-            existing.Cel = rezerwacja.Cel;
+            existing.Cel = rezerwacja.Cel.Trim();
 
+            if (poprzedniaSala != null && poprzedniaSala.Id != nowaSala.Id)
+                poprzedniaSala.Rezerwacje.Remove(existing);
+            if (!nowaSala.Rezerwacje.Contains(existing))
+                nowaSala.Rezerwacje.Add(existing);
+
+            DodajHistorie(historia);
             _unitOfWork.SaveChanges();
         }
 
-
-
-        public void AnulujRezerwacje(int rezerwacjaId)
+        public void AnulujRezerwacje(
+            int rezerwacjaId,
+            int? wykonujacyUzytkownikId = null)
         {
-            var existing = _unitOfWork.Rezerwacje.GetById(rezerwacjaId);
-            if (existing == null) throw new InvalidOperationException(
-                $"Rezerwacja o Id {rezerwacjaId} nie istnieje.");
-            if (existing.Status != StatusRezerwacji.Aktywna) throw new InvalidOperationException(
-                $"Nie można anulować rezerwacji o Id {rezerwacjaId}, ponieważ nie jest aktywna.");
+            var existing = _unitOfWork.Rezerwacje.GetById(rezerwacjaId)
+                ?? throw new InvalidOperationException(
+                    $"Rezerwacja o Id {rezerwacjaId} nie istnieje.");
+
+            if (existing.Status != StatusRezerwacji.Aktywna)
+                throw new InvalidOperationException(
+                    $"Nie można anulować rezerwacji o Id {rezerwacjaId}, ponieważ nie jest aktywna.");
+
+            var uzytkownik = PobierzAktywnegoUzytkownika(existing.UzytkownikId);
+            var wykonujacy = PobierzWykonujacego(
+                wykonujacyUzytkownikId, uzytkownik);
+            var historia = UtworzHistorie(
+                existing.Id,
+                wykonujacy.Id,
+                "ANULOWANIE",
+                "Anulowano rezerwację.");
+
             existing.Anuluj();
+            DodajHistorie(historia);
             _unitOfWork.SaveChanges();
         }
+
         public Rezerwacja? PobierzRezerwacje(int rezerwacjaId)
         {
             return _unitOfWork.Rezerwacje.GetById(rezerwacjaId);
         }
+
         public List<Rezerwacja> PobierzWszystkieRezerwacje()
         {
             return _unitOfWork.Rezerwacje.GetAll();
         }
 
+        private void WalidujRezerwacje(Rezerwacja rezerwacja)
+        {
+            WalidujTermin(rezerwacja.DataOd, rezerwacja.DataDo);
+
+            if (string.IsNullOrWhiteSpace(rezerwacja.Cel))
+                throw new ArgumentException(
+                    "Cel rezerwacji nie może być pusty.", nameof(rezerwacja));
+            if (rezerwacja.Cel.Trim().Length > MaksymalnaDlugoscCelu)
+                throw new ArgumentException(
+                    $"Cel rezerwacji nie może przekraczać {MaksymalnaDlugoscCelu} znaków.",
+                    nameof(rezerwacja));
+        }
+
+        private static void WalidujTermin(DateTime od, DateTime doDaty)
+        {
+            if (od >= doDaty)
+                throw new ArgumentException(
+                    "Data rozpoczęcia musi być wcześniejsza niż data zakończenia.");
+        }
+
+        private Sala PobierzAktywnaSale(int salaId)
+        {
+            var sala = _unitOfWork.Sale.GetById(salaId)
+                ?? throw new InvalidOperationException(
+                    $"Sala o Id {salaId} nie istnieje.");
+
+            if (!sala.CzyAktywna)
+                throw new InvalidOperationException(
+                    $"Sala o Id {salaId} jest nieaktywna.");
+
+            return sala;
+        }
+
+        private Uzytkownik PobierzAktywnegoUzytkownika(int uzytkownikId)
+        {
+            var uzytkownik = _unitOfWork.Uzytkownicy.GetById(uzytkownikId)
+                ?? throw new InvalidOperationException("Użytkownik nie istnieje.");
+
+            if (!uzytkownik.CzyAktywny)
+                throw new InvalidOperationException("Użytkownik jest nieaktywny.");
+
+            return uzytkownik;
+        }
+
+        private Uzytkownik PobierzWykonujacego(
+            int? wykonujacyUzytkownikId,
+            Uzytkownik domyslny)
+        {
+            return wykonujacyUzytkownikId.HasValue
+                ? PobierzAktywnegoUzytkownika(wykonujacyUzytkownikId.Value)
+                : domyslny;
+        }
+
+        private HistoriaRezerwacji UtworzHistorie(
+            int rezerwacjaId,
+            int uzytkownikId,
+            string rodzajOperacji,
+            string opisZmiany)
+        {
+            return new HistoriaRezerwacji
+            {
+                Id = GenerujNoweIdHistorii(),
+                RezerwacjaId = rezerwacjaId,
+                UzytkownikId = uzytkownikId,
+                DataZmiany = DateTime.UtcNow,
+                RodzajOperacji = rodzajOperacji,
+                OpisZmiany = opisZmiany
+            };
+        }
+
+        private void DodajHistorie(HistoriaRezerwacji historia)
+        {
+            _unitOfWork.HistoriaRezerwacji.Add(historia);
+        }
+
+        private int GenerujNoweIdHistorii()
+        {
+            return _unitOfWork.HistoriaRezerwacji.GetAll()
+                .Select(h => h.Id)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+        }
     }
 }
 
 
 /*
- * TODO: RezerwacjaService - przyszłe usprawnienia
+ * Zrealizowano:
+ * 1. Historię utworzenia, edycji i anulowania rezerwacji.
+ * 2. Rejestrowanie użytkownika wykonującego operację oraz daty UTC.
+ * 3. Walidacje przed mutacją i bezpieczną edycję w repozytorium pamięciowym.
+ * 4. Synchronizację SalaId z właściwością nawigacyjną Sala.
+ * 5. Zmianę użytkownika rezerwacji z kontrolą istnienia i aktywności.
+ * 6. Walidację celu i przedziałów czasowych.
+ * 7. Testy historii, konfliktów, anulowania i ochrony przed błędną edycją.
  *
- * 1. Dodać zapisywanie historii rezerwacji
- *    (utworzenie, zmiana terminu, zmiana sali, anulowanie).
- *
- * 2. Zapisywać użytkownika, który wykonał zmianę,
- *    oraz datę wykonania operacji.
- *
- * 3. Zapewnić spójność danych podczas edycji rezerwacji.
- *    Obecnie GetById() zwraca referencję do obiektu
- *    przechowywanego w MemoryDbContext.
- *    Zmiany w existing są więc zapisywane natychmiast,
- *    nawet bez wywołania Update() lub SaveChanges().
- *
- * 4. Rozważyć mechanizm kopiowania encji lub transakcje,
- *    aby zapobiec częściowemu zapisaniu zmian w razie błędu.
- *
- * 5. Synchronizować SalaId z właściwością nawigacyjną
- *    Sala podczas zmiany sali.
- *
- * 6. Dodać możliwość zmiany użytkownika rezerwacji
- *    (jeżeli pozwalają na to wymagania biznesowe).
- *    Sprawdzać istnienie i aktywność użytkownika.
- *
- * 7. Rozszerzyć walidację danych rezerwacji,
- *    w szczególności celu i poprawności terminów.
- *
- * 8. Podczas przejścia na Entity Framework Core
- *    i PostgreSQL wykorzystać Change Tracking,
- *    SaveChanges() oraz transakcje.
- *
- * 9. Dodać testy jednostkowe:
- *    - zmiana sali na zajętą,
- *    - zmiana sali na nieaktywną,
- *    - edycja anulowanej rezerwacji,
- *    - edycja bez zmiany terminu,
- *    - rezerwacje następujące bezpośrednio po sobie,
- *    - anulowanie rezerwacji,
- *    - brak częściowych zmian po błędzie.
+ * Do wykonania podczas migracji na EF Core/PostgreSQL:
+ * - Change Tracking, transakcje i atomowe SaveChanges().
  */

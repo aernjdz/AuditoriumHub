@@ -1,4 +1,5 @@
-﻿using AuditoriumHub.DataModel.Entities.Users;
+﻿using System.Text.RegularExpressions;
+using AuditoriumHub.DataModel.Entities.Users;
 using AuditoriumHub.ServiceAbstractions.Services;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 
@@ -6,6 +7,14 @@ namespace AuditoriumHub.Services.Memory.Services
 {
     public class UzytkownikService : IUzytkownikService
     {
+        public const int MaksymalnaDlugoscImienia = 100;
+        public const int MaksymalnaDlugoscNazwiska = 100;
+        public const int MaksymalnaDlugoscEmaila = 254;
+
+        private static readonly Regex FormatEmaila = new(
+            @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
         private readonly IUnitOfWork _unitOfWork;
 
         public UzytkownikService(IUnitOfWork unitOfWork)
@@ -15,17 +24,9 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public void DodajUzytkownika(Uzytkownik uzytkownik)
         {
-            ArgumentNullException.ThrowIfNull(uzytkownik);
+            WalidujUzytkownika(uzytkownik);
 
-            if (string.IsNullOrWhiteSpace(uzytkownik.Imie) ||
-                string.IsNullOrWhiteSpace(uzytkownik.Nazwisko) ||
-                string.IsNullOrWhiteSpace(uzytkownik.Email))
-                throw new ArgumentException(
-                    "Imię, nazwisko i email są wymagane.");
-
-            if (_unitOfWork.Uzytkownicy.GetAll()
-                .Any(u => string.Equals(u.Email, uzytkownik.Email,
-                    StringComparison.OrdinalIgnoreCase)))
+            if (EmailJestZajety(uzytkownik.Email))
                 throw new InvalidOperationException(
                     "Użytkownik o podanym adresie email już istnieje.");
 
@@ -37,42 +38,32 @@ namespace AuditoriumHub.Services.Memory.Services
         {
             ArgumentNullException.ThrowIfNull(uzytkownik);
 
-            var existing = _unitOfWork.Uzytkownicy.GetById(uzytkownik.Id);
+            var existing = _unitOfWork.Uzytkownicy.GetById(uzytkownik.Id)
+                ?? throw new InvalidOperationException("Użytkownik nie istnieje.");
 
-            if (existing == null)
-                throw new InvalidOperationException(
-                    "Użytkownik nie istnieje.");
+            WalidujUzytkownika(uzytkownik);
+            if (EmailJestZajety(uzytkownik.Email, uzytkownik.Id))
+                throw new InvalidOperationException("Adres email jest już używany.");
 
-            if (string.IsNullOrWhiteSpace(uzytkownik.Imie) ||
-                string.IsNullOrWhiteSpace(uzytkownik.Nazwisko) ||
-                string.IsNullOrWhiteSpace(uzytkownik.Email))
-                throw new ArgumentException(
-                    "Imię, nazwisko i email są wymagane.");
-
-            bool emailZajety = _unitOfWork.Uzytkownicy.GetAll()
-                .Any(u => u.Id != uzytkownik.Id &&
-                    string.Equals(u.Email, uzytkownik.Email,
-                        StringComparison.OrdinalIgnoreCase));
-
-            if (emailZajety)
-                throw new InvalidOperationException(
-                    "Adres email jest już używany.");
-
-            existing.Imie = uzytkownik.Imie;
-            existing.Nazwisko = uzytkownik.Nazwisko;
-            existing.Email = uzytkownik.Email;
-
+            existing.Imie = uzytkownik.Imie.Trim();
+            existing.Nazwisko = uzytkownik.Nazwisko.Trim();
+            existing.Email = NormalizujEmail(uzytkownik.Email);
             _unitOfWork.SaveChanges();
         }
 
         public void UsunUzytkownika(int id)
         {
+            if (_unitOfWork.Uzytkownicy.GetById(id) == null)
+                throw new InvalidOperationException("Użytkownik nie istnieje.");
+
             bool maRezerwacje = _unitOfWork.Rezerwacje.GetAll()
                 .Any(r => r.UzytkownikId == id);
+            bool maHistorie = _unitOfWork.HistoriaRezerwacji.GetAll()
+                .Any(h => h.UzytkownikId == id);
 
-            if (maRezerwacje)
+            if (maRezerwacje || maHistorie)
                 throw new InvalidOperationException(
-                    "Nie można usunąć użytkownika posiadającego historię rezerwacji.");
+                    "Nie można usunąć użytkownika posiadającego rezerwacje lub historię zmian.");
 
             _unitOfWork.Uzytkownicy.Delete(id);
             _unitOfWork.SaveChanges();
@@ -80,13 +71,37 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public void DezaktywujUzytkownika(int id)
         {
-            var existing = _unitOfWork.Uzytkownicy.GetById(id);
-
-            if (existing == null)
-                throw new InvalidOperationException(
-                    "Użytkownik nie istnieje.");
-
+            var existing = PobierzIstniejacego(id);
             existing.Dezaktywuj();
+            _unitOfWork.SaveChanges();
+        }
+
+        public void AktywujUzytkownika(int id)
+        {
+            var existing = PobierzIstniejacego(id);
+            existing.CzyAktywny = true;
+            _unitOfWork.SaveChanges();
+        }
+
+        public void ZmienRole(int id, string rola)
+        {
+            var existing = PobierzIstniejacego(id);
+            var nowaRola = NormalizujRole(rola);
+
+            if (existing.GetType() == nowaRola)
+                return;
+
+            Uzytkownik zmieniony = nowaRola == typeof(Administrator)
+                ? new Administrator()
+                : new Prowadzacy();
+
+            zmieniony.Id = existing.Id;
+            zmieniony.Imie = existing.Imie;
+            zmieniony.Nazwisko = existing.Nazwisko;
+            zmieniony.Email = existing.Email;
+            zmieniony.CzyAktywny = existing.CzyAktywny;
+
+            _unitOfWork.Uzytkownicy.Update(zmieniony);
             _unitOfWork.SaveChanges();
         }
 
@@ -105,69 +120,109 @@ namespace AuditoriumHub.Services.Memory.Services
             if (string.IsNullOrWhiteSpace(nazwisko))
                 return new List<Uzytkownik>();
 
-            return _unitOfWork.Uzytkownicy.GetAll()
-                .Where(u => u.Nazwisko.Contains(
-                    nazwisko, StringComparison.OrdinalIgnoreCase))
+            return ZnajdzUzytkownikow(nazwisko: nazwisko);
+        }
+
+        public List<Uzytkownik> ZnajdzUzytkownikow(
+            string? imie = null,
+            string? nazwisko = null,
+            string? email = null,
+            int? id = null,
+            string? rola = null,
+            bool? tylkoAktywni = null)
+        {
+            Type? typRoli = null;
+            if (!string.IsNullOrWhiteSpace(rola))
+                typRoli = NormalizujRole(rola);
+
+            var wynik = _unitOfWork.Uzytkownicy.GetAll().AsEnumerable();
+
+            if (!string.IsNullOrWhiteSpace(imie))
+                wynik = wynik.Where(u => u.Imie.Contains(
+                    imie.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(nazwisko))
+                wynik = wynik.Where(u => u.Nazwisko.Contains(
+                    nazwisko.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                var szukanyEmail = NormalizujEmail(email);
+                wynik = wynik.Where(u => u.Email.Contains(
+                    szukanyEmail, StringComparison.OrdinalIgnoreCase));
+            }
+            if (id.HasValue)
+                wynik = wynik.Where(u => u.Id == id.Value);
+            if (typRoli != null)
+                wynik = wynik.Where(u => u.GetType() == typRoli);
+            if (tylkoAktywni.HasValue)
+                wynik = wynik.Where(u => u.CzyAktywny == tylkoAktywni.Value);
+
+            return wynik.OrderBy(u => u.Nazwisko)
+                .ThenBy(u => u.Imie)
                 .ToList();
+        }
+
+        private void WalidujUzytkownika(Uzytkownik uzytkownik)
+        {
+            ArgumentNullException.ThrowIfNull(uzytkownik);
+
+            if (string.IsNullOrWhiteSpace(uzytkownik.Imie) ||
+                string.IsNullOrWhiteSpace(uzytkownik.Nazwisko) ||
+                string.IsNullOrWhiteSpace(uzytkownik.Email))
+            {
+                throw new ArgumentException(
+                    "Imię, nazwisko i email są wymagane.", nameof(uzytkownik));
+            }
+
+            if (uzytkownik.Imie.Trim().Length > MaksymalnaDlugoscImienia)
+                throw new ArgumentException("Imię jest zbyt długie.", nameof(uzytkownik));
+            if (uzytkownik.Nazwisko.Trim().Length > MaksymalnaDlugoscNazwiska)
+                throw new ArgumentException("Nazwisko jest zbyt długie.", nameof(uzytkownik));
+
+            var email = NormalizujEmail(uzytkownik.Email);
+            if (email.Length > MaksymalnaDlugoscEmaila || !FormatEmaila.IsMatch(email))
+                throw new ArgumentException("Adres email ma nieprawidłowy format.", nameof(uzytkownik));
+
+            uzytkownik.Imie = uzytkownik.Imie.Trim();
+            uzytkownik.Nazwisko = uzytkownik.Nazwisko.Trim();
+            uzytkownik.Email = email;
+        }
+
+        private bool EmailJestZajety(string email, int? pomijanyId = null)
+        {
+            var znormalizowany = NormalizujEmail(email);
+            return _unitOfWork.Uzytkownicy.GetAll().Any(u =>
+                u.Id != pomijanyId &&
+                string.Equals(NormalizujEmail(u.Email), znormalizowany,
+                    StringComparison.OrdinalIgnoreCase));
+        }
+
+        private Uzytkownik PobierzIstniejacego(int id)
+        {
+            return _unitOfWork.Uzytkownicy.GetById(id)
+                ?? throw new InvalidOperationException("Użytkownik nie istnieje.");
+        }
+
+        private static string NormalizujEmail(string email)
+        {
+            return email.Trim().ToLowerInvariant();
+        }
+
+        private static Type NormalizujRole(string rola)
+        {
+            var znormalizowana = rola.Trim();
+            if (znormalizowana.Equals(nameof(Administrator), StringComparison.OrdinalIgnoreCase))
+                return typeof(Administrator);
+            if (znormalizowana.Equals(nameof(Prowadzacy), StringComparison.OrdinalIgnoreCase))
+                return typeof(Prowadzacy);
+
+            throw new ArgumentException(
+                "Rola musi być równa Administrator albo Prowadzacy.", nameof(rola));
         }
     }
 }
 
 /*
- * TODO: UzytkownikService - przyszłe usprawnienia
- *
- * 1. Dodać walidację formatu adresu e-mail,
- *    a nie tylko sprawdzanie, czy pole jest puste.
- *
- * 2. Normalizować adresy e-mail przed porównywaniem
- *    (np. usuwanie zbędnych spacji).
- *
- * 3. Wydzielić wspólną metodę walidacji użytkownika,
- *    aby nie powtarzać tego samego kodu
- *    w DodajUzytkownika() i EdytujUzytkownika().
- *
- * 4. Dodać sprawdzanie poprawności danych:
- *    - długości imienia i nazwiska,
- *    - długości adresu e-mail,
- *    - niedozwolonych wartości.
- *
- * 5. Zabezpieczyć aktualizację użytkownika.
- *    Obecnie GetById() zwraca referencję do obiektu
- *    przechowywanego w MemoryDbContext.
- *    Zmiany existing są wykonywane bezpośrednio
- *    na obiekcie w pamięci.
- *
- * 6. Rozważyć możliwość zmiany roli użytkownika
- *    (Administrator / Prowadzacy).
- *    Uwzględnić dziedziczenie z Uzytkownik.
- *
- * 7. Rozszerzyć wyszukiwanie użytkowników:
- *    - po imieniu,
- *    - po nazwisku,
- *    - po adresie e-mail,
- *    - po identyfikatorze,
- *    - według roli.
- *
- * 8. Rozszerzyć zasady usuwania użytkowników.
- *    Sprawdzać nie tylko rezerwacje,
- *    ale również historię zmian rezerwacji.
- *    W razie potrzeby dezaktywować konto
- *    zamiast usuwać użytkownika.
- *
- * 9. Dodać możliwość ponownej aktywacji użytkownika.
- *
- * 10. Podczas przejścia na PostgreSQL + EF Core:
- *     - skonfigurować dziedziczenie TPH,
- *     - dodać unikalny indeks na adres e-mail,
- *     - wykorzystać Change Tracking,
- *     - rozważyć metody asynchroniczne.
- *
- * 11. Dodać testy jednostkowe:
- *     - dodawanie użytkownika,
- *     - próba dodania istniejącego e-maila,
- *     - edycja danych użytkownika,
- *     - edycja e-maila na już zajęty,
- *     - dezaktywacja użytkownika,
- *     - usunięcie użytkownika z rezerwacjami,
- *     - wyszukiwanie bez rozróżniania wielkości liter.
+ * TODO zrealizowane w warstwie pamięciowej.
+ * Integracja z PostgreSQL/EF Core, TPH, indeksy bazodanowe i asynchroniczne
+ * metody pozostają zakresem przyszłej migracji infrastruktury.
  */

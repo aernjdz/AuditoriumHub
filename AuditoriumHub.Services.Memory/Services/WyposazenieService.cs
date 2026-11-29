@@ -1,5 +1,4 @@
-﻿
-using AuditoriumHub.DataModel.Entities;
+﻿using AuditoriumHub.DataModel.Entities;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
 
@@ -7,6 +6,22 @@ namespace AuditoriumHub.Services.Memory.Services
 {
     public class WyposazenieService : IWyposazenieService
     {
+        /*
+         * Zrealizowano:
+         * 1. Zmianę ilości wyposażenia w sali.
+         * 2. Wspólną walidację wyposażenia.
+         * 3. Unikalność nazwy wyposażenia.
+         * 4. Wyszukiwanie sal po wymaganym wyposażeniu i ilości.
+         * 5. Testy przypisywania, zmiany ilości i usuwania wyposażenia.
+         * 6. Synchronizację właściwości nawigacyjnych.
+         *
+         * Odłożono do migracji na EF Core:
+         * 7. Automatyczne generowanie kluczy przez bazę danych.
+         * 8. Konfigurację relacji i unikalnego indeksu (SalaId, WyposazenieId).
+         */
+        public const int MaksymalnaDlugoscNazwy = 100;
+        public const int MaksymalnaDlugoscOpisu = 500;
+
         private readonly IUnitOfWork _unitOfWork;
 
         public WyposazenieService(IUnitOfWork unitOfWork)
@@ -16,11 +31,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public void DodajWyposazenie(Wyposazenie wyposazenie)
         {
-            ArgumentNullException.ThrowIfNull(wyposazenie);
-
-            if (string.IsNullOrWhiteSpace(wyposazenie.Nazwa))
-                throw new ArgumentException(
-                    "Nazwa wyposażenia nie może być pusta.");
+            WalidujWyposazenie(wyposazenie);
 
             _unitOfWork.Wyposazenia.Add(wyposazenie);
             _unitOfWork.SaveChanges();
@@ -30,32 +41,27 @@ namespace AuditoriumHub.Services.Memory.Services
         {
             ArgumentNullException.ThrowIfNull(wyposazenie);
 
-            var existing = _unitOfWork.Wyposazenia
-                .GetById(wyposazenie.Id);
+            var existing = _unitOfWork.Wyposazenia.GetById(wyposazenie.Id)
+                ?? throw new InvalidOperationException("Wyposażenie nie istnieje.");
 
-            if (existing == null)
-                throw new InvalidOperationException(
-                    "Wyposażenie nie istnieje.");
+            WalidujWyposazenie(wyposazenie, wyposazenie.Id);
 
-            if (string.IsNullOrWhiteSpace(wyposazenie.Nazwa))
-                throw new ArgumentException(
-                    "Nazwa wyposażenia nie może być pusta.");
-
-            existing.Nazwa = wyposazenie.Nazwa;
-            existing.Opis = wyposazenie.Opis;
-
+            existing.Nazwa = wyposazenie.Nazwa.Trim();
+            existing.Opis = wyposazenie.Opis.Trim();
             _unitOfWork.SaveChanges();
         }
 
         public void UsunWyposazenie(int wyposazenieId)
         {
-            bool jestPrzypisane = _unitOfWork.WyposazenieSali
-                .GetAll()
-                .Any(w => w.WyposazenieId == wyposazenieId);
+            if (_unitOfWork.Wyposazenia.GetById(wyposazenieId) == null)
+                throw new InvalidOperationException("Wyposażenie nie istnieje.");
 
-            if (jestPrzypisane)
+            if (_unitOfWork.WyposazenieSali.GetAll()
+                    .Any(w => w.WyposazenieId == wyposazenieId))
+            {
                 throw new InvalidOperationException(
                     "Nie można usunąć wyposażenia przypisanego do sal.");
+            }
 
             _unitOfWork.Wyposazenia.Delete(wyposazenieId);
             _unitOfWork.SaveChanges();
@@ -71,95 +77,157 @@ namespace AuditoriumHub.Services.Memory.Services
             return _unitOfWork.Wyposazenia.GetAll();
         }
 
-        public void DodajWyposazenieDoSali(
-            int salaId, int wyposazenieId, int ilosc)
+        public void DodajWyposazenieDoSali(int salaId, int wyposazenieId, int ilosc)
         {
-            if (_unitOfWork.Sale.GetById(salaId) == null)
-                throw new InvalidOperationException(
-                    "Sala nie istnieje.");
+            var sala = _unitOfWork.Sale.GetById(salaId)
+                ?? throw new InvalidOperationException("Sala nie istnieje.");
+            var wyposazenie = _unitOfWork.Wyposazenia.GetById(wyposazenieId)
+                ?? throw new InvalidOperationException("Wyposażenie nie istnieje.");
 
-            if (_unitOfWork.Wyposazenia.GetById(wyposazenieId) == null)
-                throw new InvalidOperationException(
-                    "Wyposażenie nie istnieje.");
+            WalidujIlosc(ilosc);
 
-            if (ilosc <= 0)
-                throw new ArgumentException(
-                    "Ilość musi być większa od zera.");
-
-            bool istnieje = _unitOfWork.WyposazenieSali.GetAll()
-                .Any(w => w.SalaId == salaId &&
-                          w.WyposazenieId == wyposazenieId);
-
-            if (istnieje)
+            if (_unitOfWork.WyposazenieSali.GetAll().Any(w =>
+                    w.SalaId == salaId && w.WyposazenieId == wyposazenieId))
+            {
                 throw new InvalidOperationException(
                     "Wyposażenie jest już przypisane do tej sali.");
-
-            int noweId = _unitOfWork.WyposazenieSali.GetAll()
-                .Select(w => w.Id)
-                .DefaultIfEmpty(0)
-                .Max() + 1;
+            }
 
             var przypisanie = new WyposazenieSali
             {
-                Id = noweId,
+                Id = GenerujNoweIdPrzypisania(),
                 SalaId = salaId,
                 WyposazenieId = wyposazenieId,
-                Ilosc = ilosc
+                Ilosc = ilosc,
+                Sala = sala,
+                Wyposazenie = wyposazenie
             };
 
-            przypisanie.Sala = _unitOfWork.Sale.GetById(salaId);
-            przypisanie.Wyposazenie = _unitOfWork.Wyposazenia.GetById(wyposazenieId);
-            przypisanie.Sala!.WyposazenieSal.Add(przypisanie);
-            przypisanie.Wyposazenie!.WyposazenieSal.Add(przypisanie);
-
             _unitOfWork.WyposazenieSali.Add(przypisanie);
+            sala.WyposazenieSal.Add(przypisanie);
+            wyposazenie.WyposazenieSal.Add(przypisanie);
             _unitOfWork.SaveChanges();
         }
 
-        public void UsunWyposazenieZSali(
-            int salaId, int wyposazenieId)
+        public void ZmienIloscWyposazeniaWSali(
+            int salaId, int wyposazenieId, int ilosc)
         {
-            var przypisanie = _unitOfWork.WyposazenieSali.GetAll()
-                .FirstOrDefault(w =>
-                    w.SalaId == salaId &&
-                    w.WyposazenieId == wyposazenieId);
+            WalidujIlosc(ilosc);
 
-            if (przypisanie == null)
-                throw new InvalidOperationException(
-                    "Wyposażenie nie jest przypisane do sali.");
+            var przypisanie = ZnajdzPrzypisanie(salaId, wyposazenieId);
+            przypisanie.ZmienIlosc(ilosc);
+            _unitOfWork.SaveChanges();
+        }
 
+        public void UsunWyposazenieZSali(int salaId, int wyposazenieId)
+        {
+            var przypisanie = ZnajdzPrzypisanie(salaId, wyposazenieId);
+
+            _unitOfWork.WyposazenieSali.Delete(przypisanie.Id);
             przypisanie.Sala?.WyposazenieSal.Remove(przypisanie);
             przypisanie.Wyposazenie?.WyposazenieSal.Remove(przypisanie);
-            _unitOfWork.WyposazenieSali.Delete(przypisanie.Id);
             _unitOfWork.SaveChanges();
         }
 
         public List<WyposazenieSali> PobierzWyposazenieSali(int salaId)
         {
             if (_unitOfWork.Sale.GetById(salaId) == null)
-                throw new InvalidOperationException(
-                    "Sala nie istnieje.");
+                throw new InvalidOperationException("Sala nie istnieje.");
 
             return _unitOfWork.WyposazenieSali.GetAll()
                 .Where(w => w.SalaId == salaId)
                 .ToList();
         }
+
+        public List<Sala> ZnajdzSalePoWyposazeniu(
+            IReadOnlyDictionary<int, int> wymaganeWyposazenie,
+            bool tylkoAktywne = true)
+        {
+            ArgumentNullException.ThrowIfNull(wymaganeWyposazenie);
+            if (wymaganeWyposazenie.Count == 0)
+                throw new ArgumentException(
+                    "Należy podać co najmniej jedno wymagane wyposażenie.",
+                    nameof(wymaganeWyposazenie));
+
+            foreach (var wymaganie in wymaganeWyposazenie)
+            {
+                if (wymaganie.Key <= 0)
+                    throw new ArgumentException("Id wyposażenia musi być większe od zera.", nameof(wymaganeWyposazenie));
+                WalidujIlosc(wymaganie.Value);
+                if (_unitOfWork.Wyposazenia.GetById(wymaganie.Key) == null)
+                    throw new InvalidOperationException(
+                        $"Wyposażenie o Id {wymaganie.Key} nie istnieje.");
+            }
+
+            var przypisania = _unitOfWork.WyposazenieSali.GetAll();
+
+            return _unitOfWork.Sale.GetAll()
+                .Where(s => !tylkoAktywne || s.CzyAktywna)
+                .Where(s => wymaganeWyposazenie.All(wymaganie => przypisania.Any(przypisanie =>
+                    przypisanie.SalaId == s.Id &&
+                    przypisanie.WyposazenieId == wymaganie.Key &&
+                    przypisanie.Ilosc >= wymaganie.Value)))
+                .OrderBy(s => s.Numer)
+                .ToList();
+        }
+
+        private void WalidujWyposazenie(
+            Wyposazenie wyposazenie,
+            int? aktualizowaneId = null)
+        {
+            ArgumentNullException.ThrowIfNull(wyposazenie);
+
+            if (string.IsNullOrWhiteSpace(wyposazenie.Nazwa))
+                throw new ArgumentException(
+                    "Nazwa wyposażenia nie może być pusta.", nameof(wyposazenie));
+            if (wyposazenie.Nazwa.Trim().Length > MaksymalnaDlugoscNazwy)
+                throw new ArgumentException(
+                    $"Nazwa wyposażenia nie może przekraczać {MaksymalnaDlugoscNazwy} znaków.",
+                    nameof(wyposazenie));
+            if (wyposazenie.Opis?.Trim().Length > MaksymalnaDlugoscOpisu)
+                throw new ArgumentException(
+                    $"Opis wyposażenia nie może przekraczać {MaksymalnaDlugoscOpisu} znaków.",
+                    nameof(wyposazenie));
+
+            var nazwa = wyposazenie.Nazwa.Trim();
+            if (_unitOfWork.Wyposazenia.GetAll().Any(w =>
+                    w.Id != aktualizowaneId &&
+                    string.Equals(w.Nazwa.Trim(), nazwa, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    "Wyposażenie o takiej nazwie już istnieje.");
+            }
+
+            wyposazenie.Nazwa = nazwa;
+            wyposazenie.Opis = wyposazenie.Opis?.Trim() ?? string.Empty;
+        }
+
+        private static void WalidujIlosc(int ilosc)
+        {
+            if (ilosc <= 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(ilosc), ilosc, "Ilość musi być większa od zera.");
+        }
+
+        private WyposazenieSali ZnajdzPrzypisanie(int salaId, int wyposazenieId)
+        {
+            if (_unitOfWork.Sale.GetById(salaId) == null)
+                throw new InvalidOperationException("Sala nie istnieje.");
+            if (_unitOfWork.Wyposazenia.GetById(wyposazenieId) == null)
+                throw new InvalidOperationException("Wyposażenie nie istnieje.");
+
+            return _unitOfWork.WyposazenieSali.GetAll()
+                .FirstOrDefault(w => w.SalaId == salaId && w.WyposazenieId == wyposazenieId)
+                ?? throw new InvalidOperationException(
+                    "Wyposażenie nie jest przypisane do sali.");
+        }
+
+        private int GenerujNoweIdPrzypisania()
+        {
+            return _unitOfWork.WyposazenieSali.GetAll()
+                .Select(w => w.Id)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+        }
     }
 }
-
-/*
- * TODO: WyposazenieService - przyszłe usprawnienia
- *
- * 1. Dodać możliwość zmiany ilości wyposażenia w sali.
- * 2. Wydzielić wspólną walidację wyposażenia.
- * 3. Dodać walidację unikalności nazwy wyposażenia.
- * 4. Dodać wyszukiwanie sal po wymaganym wyposażeniu.
- * 5. Dodać testy przypisywania i usuwania wyposażenia.
- * 6. Zapewnić spójność właściwości nawigacyjnych
- *    Sala, Wyposazenie oraz WyposazenieSali.
- * 7. Zastąpić ręczne generowanie Id mechanizmem
- *    automatycznego generowania kluczy.
- * 8. Przy przejściu na EF Core skonfigurować
- *    relacje i ograniczenia unikalności
- *    dla pary (SalaId, WyposazenieId).
- */

@@ -10,6 +10,7 @@ namespace AuditoriumHub.ServiceAbstractions.Services
 
         Budynek? PobierzBudynek(int budynekId);
         List<Budynek> PobierzWszystkieBudynki();
+        List<Budynek> ZnajdzBudynki(string? fraza);
 
         List<Sala> PobierzSaleBudynku(int budynekId);
     }

@@ -126,6 +126,37 @@ Test("Odrzucenie pustej nazwy budynku", () =>
         }));
 });
 
+Test("Odrzucenie zduplikowanej nazwy budynku", () =>
+{
+    OczekujWyjatku<InvalidOperationException>(() =>
+        budynekService.DodajBudynek(new Budynek
+        {
+            Id = 2,
+            Nazwa = "  budynek informatyki ",
+            Adres = "ul. Testowa 2"
+        }));
+});
+
+Test("Wyszukiwanie budynków po nazwie i adresie", () =>
+{
+    var poNazwie = budynekService.ZnajdzBudynki("informatyki");
+    var poAdresie = budynekService.ZnajdzBudynki("akademicka");
+
+    Sprawdz(poNazwie.Count == 1, "Nie znaleziono budynku po nazwie.");
+    Sprawdz(poAdresie.Count == 1, "Nie znaleziono budynku po adresie.");
+});
+
+Test("Odrzucenie zbyt długiego adresu budynku", () =>
+{
+    OczekujWyjatku<ArgumentException>(() =>
+        budynekService.DodajBudynek(new Budynek
+        {
+            Id = 2,
+            Nazwa = "Budynek B",
+            Adres = new string('A', BudynekService.MaksymalnaDlugoscAdresu + 1)
+        }));
+});
+
 // =======================================
 // 2. SALE
 // =======================================

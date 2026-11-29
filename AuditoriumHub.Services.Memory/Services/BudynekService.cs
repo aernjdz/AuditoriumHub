@@ -3,8 +3,11 @@ using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
 namespace AuditoriumHub.Services.Memory.Services
 {
-   public class BudynekService : IBudynekService
+    public class BudynekService : IBudynekService
     {
+        public const int MaksymalnaDlugoscNazwy = 100;
+        public const int MaksymalnaDlugoscAdresu = 250;
+
         private readonly IUnitOfWork _unitOfWork;
 
         public BudynekService(IUnitOfWork unitOfWork)
@@ -14,15 +17,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public void DodajBudynek(Budynek budynek)
         {
-            ArgumentNullException.ThrowIfNull(budynek);
-
-            if (string.IsNullOrWhiteSpace(budynek.Nazwa))
-                throw new ArgumentException(
-                    "Nazwa budynku nie może być pusta.");
-
-            if (string.IsNullOrWhiteSpace(budynek.Adres))
-                throw new ArgumentException(
-                    "Adres budynku nie może być pusty.");
+            WalidujBudynek(budynek);
 
             _unitOfWork.Budynki.Add(budynek);
             _unitOfWork.SaveChanges();
@@ -38,16 +33,10 @@ namespace AuditoriumHub.Services.Memory.Services
                 throw new InvalidOperationException(
                     $"Budynek o Id {budynek.Id} nie istnieje.");
 
-            if (string.IsNullOrWhiteSpace(budynek.Nazwa))
-                throw new ArgumentException(
-                    "Nazwa budynku nie może być pusta.");
+            WalidujBudynek(budynek, budynek.Id);
 
-            if (string.IsNullOrWhiteSpace(budynek.Adres))
-                throw new ArgumentException(
-                    "Adres budynku nie może być pusty.");
-
-            existing.Nazwa = budynek.Nazwa;
-            existing.Adres = budynek.Adres;
+            existing.Nazwa = budynek.Nazwa.Trim();
+            existing.Adres = budynek.Adres.Trim();
 
             _unitOfWork.SaveChanges();
         }
@@ -78,7 +67,21 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public List<Budynek> PobierzWszystkieBudynki()
         {
-            return _unitOfWork.Budynki.GetAll();
+            return _unitOfWork.Budynki.GetAll().OrderBy(b => b.Nazwa).ToList(); 
+        }
+
+        public List<Budynek> ZnajdzBudynki(string? fraza)
+        {
+            if (string.IsNullOrWhiteSpace(fraza))
+                return PobierzWszystkieBudynki();
+
+            var szukanaFraza = fraza.Trim();
+
+            return _unitOfWork.Budynki.GetAll()
+                .Where(b => b.Nazwa.Contains(szukanaFraza, StringComparison.OrdinalIgnoreCase)
+                    || b.Adres.Contains(szukanaFraza, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(b => b.Nazwa)
+                .ToList();
         }
 
         public List<Sala> PobierzSaleBudynku(int budynekId)
@@ -93,20 +96,56 @@ namespace AuditoriumHub.Services.Memory.Services
                 .ToList();
         }
 
+        private void WalidujBudynek(Budynek budynek, int? aktualizowanyId = null)
+        {
+            ArgumentNullException.ThrowIfNull(budynek);
+
+            if (string.IsNullOrWhiteSpace(budynek.Nazwa))
+                throw new ArgumentException("Nazwa budynku nie może być pusta.", nameof(budynek));
+
+            if (budynek.Nazwa.Trim().Length > MaksymalnaDlugoscNazwy)
+                throw new ArgumentException(
+                    $"Nazwa budynku nie może przekraczać {MaksymalnaDlugoscNazwy} znaków.",
+                    nameof(budynek));
+
+            if (string.IsNullOrWhiteSpace(budynek.Adres))
+                throw new ArgumentException("Adres budynku nie może być pusty.", nameof(budynek));
+
+            if (budynek.Adres.Trim().Length > MaksymalnaDlugoscAdresu)
+                throw new ArgumentException(
+                    $"Adres budynku nie może przekraczać {MaksymalnaDlugoscAdresu} znaków.",
+                    nameof(budynek));
+
+            var nazwa = budynek.Nazwa.Trim();
+            var duplikat = _unitOfWork.Budynki.GetAll()
+                .Any(b => b.Id != aktualizowanyId
+                    && string.Equals(b.Nazwa.Trim(), nazwa, StringComparison.OrdinalIgnoreCase));
+
+            if (duplikat)
+                throw new InvalidOperationException(
+                    $"Budynek o nazwie \"{nazwa}\" już istnieje.");
+
+            budynek.Nazwa = nazwa;
+            budynek.Adres = budynek.Adres.Trim();
+        }
+
     }
 }
 
 /*
  * TODO: BudynekService - przyszłe usprawnienia
  *
- * 1. Wydzielić wspólną walidację nazwy i adresu budynku.
- * 2. Dodać sprawdzanie unikalności nazwy budynku.
- * 3. Dodać walidację długości nazwy i adresu.
- * 4. Rozszerzyć wyszukiwanie budynków po nazwie i adresie.
- * 5. Dodać testy usuwania budynku posiadającego sale.
- * 6. Zapewnić spójność relacji Budynek-Sala.
+ * Zrealizowano:
+ * 1. Wspólną walidację nazwy i adresu budynku.
+ * 2. Sprawdzanie unikalności nazwy budynku.
+ * 3. Walidację długości nazwy i adresu.
+ * 4. Wyszukiwanie budynków po nazwie i adresie.
+ * 5. Ochronę usuwania budynku posiadającego sale.
+ *
+ * Do realizacji przy przejściu na model relacyjny:
+ * 6. Zapewnienie spójności relacji Budynek-Sala.
  * 7. Przy przejściu na EF Core skonfigurować
  *    klucze obce i ograniczenie usuwania (DeleteBehavior.Restrict).
- * 8. Rozważyć bezpieczne aktualizowanie encji
- *    zamiast bezpośredniej modyfikacji referencji.
+ * 8. Obecna aktualizacja modyfikuje istniejącą referencję, co jest bezpieczne
+ *    dla RepositoryMemory. Dla EF Core należy użyć śledzenia zmian i transakcji.
  */

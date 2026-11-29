@@ -4,65 +4,65 @@
 
 **AuditoriumHub** to aplikacja napisana w języku **C#**, której celem jest usprawnienie zarządzania salami dydaktycznymi, ich wyposażeniem oraz rezerwacjami w środowisku akademickim.
 
-Projekt powstał w ramach przedmiotu **Programowanie Obiektowe (OOP)** i koncentruje się na praktycznym wykorzystaniu zasad programowania obiektowego, architektury warstwowej oraz wzorców projektowych.
+Projekt powstał w ramach przedmiotu **Programowanie Obiektowe (OOP)**. Jego głównym celem jest praktyczne zastosowanie zasad programowania obiektowego, architektury warstwowej oraz wzorców projektowych.
 
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![C#](https://img.shields.io/badge/C%23-Programming-239120?logo=sharp&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange)
-![Tests](https://img.shields.io/badge/Integration%20Tests-35%20Passed-brightgreen)
+![Tests](https://img.shields.io/badge/xUnit-37%20Passed-brightgreen)
 
 ---
 
 ## 📋 O projekcie
 
-System umożliwia zarządzanie infrastrukturą dydaktyczną uczelni, w szczególności budynkami, salami, użytkownikami oraz rezerwacjami.
+System umożliwia zarządzanie infrastrukturą dydaktyczną uczelni, w szczególności budynkami, salami, użytkownikami, wyposażeniem oraz rezerwacjami.
 
-Głównym założeniem projektu jest oddzielenie logiki biznesowej od warstwy dostępu do danych, co pozwala na dalszą rozbudowę aplikacji oraz zmianę sposobu przechowywania informacji bez konieczności przebudowy całego systemu.
+Aplikacja została podzielona na warstwy odpowiedzialne za model danych, abstrakcje usług i repozytoriów, dostęp do danych oraz logikę biznesową. Takie podejście ułatwia rozwój projektu i pozwala w przyszłości zmienić sposób przechowywania danych bez konieczności przebudowy całej logiki aplikacji.
 
 ## ✨ Funkcjonalności
 
 ### 🏢 Zarządzanie budynkami i salami
 
-- Dodawanie, edytowanie i usuwanie budynków.
+- Dodawanie, edytowanie, wyszukiwanie i usuwanie budynków.
 - Zarządzanie salami dydaktycznymi.
-- Określanie pojemności i dostępności sal.
+- Określanie pojemności oraz aktywności sal.
+- Wyszukiwanie sal według numeru, budynku, pojemności i statusu.
 - Wyszukiwanie wolnych sal w wybranym przedziale czasowym.
+- Filtrowanie dostępnych sal według wymaganego wyposażenia.
 - Ochrona przed usuwaniem budynków posiadających sale.
-- Blokowanie usuwania sal z aktywnymi rezerwacjami.
 
 ### 📅 System rezerwacji
 
-- Tworzenie nowych rezerwacji.
-- Edytowanie terminów i danych rezerwacji.
-- Zmiana przypisanej sali.
-- Anulowanie istniejących rezerwacji.
+- Tworzenie, edytowanie i anulowanie rezerwacji.
+- Przypisywanie rezerwacji do sal i użytkowników.
 - Automatyczne wykrywanie konfliktów czasowych.
-- Weryfikacja dostępności sal.
+- Weryfikacja dostępności sal oraz statusu użytkowników.
 - Ponowne udostępnianie sal po anulowaniu rezerwacji.
+- Rejestrowanie operacji dotyczących rezerwacji w historii.
 
 ### 👥 Zarządzanie użytkownikami
 
 - Obsługa administratorów i prowadzących.
-- Dodawanie i edycja użytkowników.
+- Dodawanie i edytowanie użytkowników.
 - Weryfikacja unikalności adresów e-mail.
 - Wyszukiwanie użytkowników.
-- Dezaktywacja kont.
-- Ochrona danych użytkowników powiązanych z rezerwacjami.
+- Zmiana ról oraz aktywowanie i dezaktywowanie kont.
+- Ochrona danych powiązanych z rezerwacjami.
 
 ### 🖥️ Zarządzanie wyposażeniem
 
-- Dodawanie i edytowanie wyposażenia.
+- Dodawanie, edytowanie i usuwanie wyposażenia.
 - Przypisywanie wyposażenia do sal.
-- Określanie liczby dostępnych urządzeń.
-- Usuwanie przypisań wyposażenia.
+- Określanie i zmiana liczby dostępnych urządzeń.
+- Wyszukiwanie sal na podstawie wyposażenia.
 - Kontrola powiązań między wyposażeniem a salami.
 
 ### 🗓️ Harmonogram rezerwacji
 
-- Wyświetlanie harmonogramu dziennego.
-- Wyświetlanie harmonogramu tygodniowego.
+- Wyświetlanie harmonogramu dziennego i tygodniowego.
 - Przegląd rezerwacji wybranej sali.
 - Przegląd rezerwacji konkretnego użytkownika.
+- Wyświetlanie historii anulowanych rezerwacji.
 - Chronologiczne sortowanie rezerwacji.
 
 ---
@@ -73,22 +73,24 @@ Głównym założeniem projektu jest oddzielenie logiki biznesowej od warstwy do
 |---|---|
 | C# | Język programowania |
 | .NET 10 | Platforma aplikacji |
-| LINQ | Filtrowanie i przetwarzanie danych |
+| LINQ | Filtrowanie, wyszukiwanie i przetwarzanie danych |
+| xUnit | Testy jednostkowe i integracyjne |
 | Visual Studio | Środowisko programistyczne |
 | Git & GitHub | Kontrola wersji |
-| In-Memory Storage | Przechowywanie danych podczas działania aplikacji |
+| In-Memory Storage | Przechowywanie danych w pamięci operacyjnej |
 
 ## 🏗️ Architektura projektu
 
-Projekt wykorzystuje architekturę warstwową, w której poszczególne komponenty odpowiadają za odrębne zadania.
+Projekt wykorzystuje architekturę warstwową. Każdy projekt odpowiada za określony obszar działania systemu.
 
 | Projekt | Odpowiedzialność |
 |---|---|
-| **AuditoriumHub** | Aplikacja konsolowa i testy integracyjne |
+| **AuditoriumHub** | Aplikacja konsolowa — punkt wejścia programu |
 | **AuditoriumHub.DataModel** | Encje, relacje i typy wyliczeniowe |
 | **AuditoriumHub.ServiceAbstractions** | Interfejsy usług i repozytoriów |
-| **AuditoriumHub.DataAccess.Memory** | Implementacja dostępu do danych w pamięci |
+| **AuditoriumHub.DataAccess.Memory** | Implementacja repozytoriów i Unit of Work dla pamięci operacyjnej |
 | **AuditoriumHub.Services.Memory** | Implementacja logiki biznesowej |
+| **AuditoriumHub.Tests** | Testy jednostkowe i integracyjne z wykorzystaniem xUnit |
 
 ### Zastosowane wzorce i zasady
 
@@ -96,8 +98,8 @@ Projekt wykorzystuje architekturę warstwową, w której poszczególne komponent
 - **Unit of Work Pattern** — wspólny punkt dostępu do repozytoriów i operacji zapisu.
 - **Dependency Injection** — przekazywanie zależności przez konstruktory.
 - **Separation of Concerns** — rozdzielenie odpowiedzialności między warstwami.
-- **Abstraction & Polymorphism** — wykorzystanie interfejsów i dziedziczenia.
-- **Encapsulation** — umieszczenie wybranych operacji biznesowych bezpośrednio w encjach.
+- **Abstraction & Polymorphism** — wykorzystanie interfejsów, klas abstrakcyjnych i polimorfizmu.
+- **Encapsulation** — ukrywanie szczegółów implementacji i umieszczanie wybranych operacji biznesowych w encjach.
 
 ## 📦 Model danych
 
@@ -109,25 +111,40 @@ Główne encje systemu:
 - `Administrator` — użytkownik administrujący systemem.
 - `Prowadzacy` — prowadzący zajęcia.
 - `Rezerwacja` — rezerwacja sali w określonym terminie.
-- `HistoriaRezerwacji` — model historii operacji na rezerwacjach.
+- `HistoriaRezerwacji` — zapis operacji wykonywanych na rezerwacjach.
 - `Wyposazenie` — rodzaj wyposażenia.
 - `WyposazenieSali` — powiązanie wyposażenia z salą wraz z jego ilością.
 
 ## 🧪 Testowanie
 
-Działanie systemu zostało sprawdzone za pomocą testów integracyjnych uruchamianych w aplikacji konsolowej.
+Projekt posiada osobny projekt testowy **AuditoriumHub.Tests**, oparty na frameworku **xUnit**. Testy korzystają z odizolowanego środowiska in-memory, dzięki czemu poszczególne scenariusze mogą być uruchamiane niezależnie.
 
-**Wyniki ostatniego uruchomienia:**
+Testy obejmują między innymi:
+
+- operacje CRUD dla głównych obszarów systemu;
+- walidację danych wejściowych i reguły biznesowe;
+- wykrywanie konfliktów rezerwacji;
+- tworzenie, edytowanie i anulowanie rezerwacji;
+- zarządzanie użytkownikami, rolami i wyposażeniem;
+- generowanie harmonogramów;
+- scenariusze integracyjne oraz ochronę powiązanych danych.
+
+**Wynik ostatniego uruchomienia testów:**
 
 | Wynik | Liczba |
 |---|---:|
-| ✅ Testy zaliczone | 35 |
+| ✅ Testy zaliczone | 37 |
 | ❌ Testy niezaliczone | 0 |
-| Łącznie | 35 |
+| ⏭️ Pominięte | 0 |
+| **Łącznie** | **37** |
 
-Przetestowane zostały między innymi operacje CRUD, walidacja danych, wykrywanie konfliktów rezerwacji, obsługa anulowania, generowanie harmonogramów oraz ochrona powiązanych danych.
+Aby uruchomić testy samodzielnie:
 
-Testy obejmują wybrane scenariusze działania systemu i nie zastępują pełnego zestawu testów jednostkowych.
+```bash
+dotnet test AuditoriumHub.slnx
+```
+
+*Podana liczba testów odpowiada ostatniemu lokalnemu uruchomieniu. Wynik może się zmienić wraz z rozwojem projektu.*
 
 ---
 
@@ -143,34 +160,45 @@ Testy obejmują wybrane scenariusze działania systemu i nie zastępują pełneg
 
 **1. Sklonuj repozytorium:**
 
-`git clone https://github.com/aernjdz/AuditoriumHub.git`
+```bash
+git clone https://github.com/aernjdz/AuditoriumHub.git
+```
 
 **2. Przejdź do katalogu projektu:**
 
-`cd AuditoriumHub`
+```bash
+cd AuditoriumHub
+```
 
-**3. Otwórz rozwiązanie w Visual Studio.**
+**3. Skompiluj rozwiązanie:**
 
-**4. Skompiluj projekt:**
+```bash
+dotnet build AuditoriumHub.slnx
+```
 
-`dotnet build`
+**4. Uruchom aplikację:**
 
-**5. Uruchom aplikację:**
-
-`dotnet run --project AuditoriumHub`
+```bash
+dotnet run --project AuditoriumHub
+```
 
 ### Ważne
 
-Aktualna implementacja wykorzystuje przechowywanie danych w pamięci operacyjnej. Dane nie są trwale zapisywane i zostają utracone po zakończeniu działania aplikacji.
+Aktualna implementacja wykorzystuje **In-Memory Storage**. Dane są przechowywane wyłącznie w pamięci operacyjnej i zostają utracone po zakończeniu działania aplikacji. Trwała baza danych nie została jeszcze zaimplementowana.
 
 ---
 
 ## 🔮 Plany rozwoju
 
-W kolejnych etapach planowane są:
+- [ ] Przygotowanie mechanizmu inicjalizacji przykładowych danych (DataSeeder).
+- [ ] Rozbudowa interaktywnego interfejsu konsolowego.
+- [ ] Dalsze rozszerzanie testów jednostkowych i integracyjnych.
+- [ ] Implementacja trwałego dostępu do danych z wykorzystaniem Entity Framework Core.
+- [ ] Integracja z bazą danych PostgreSQL.
+- [ ] Rozszerzenie dokumentacji technicznej projektu.
 
-- [ ] Pełna implementacja historii rezerwacji.
-- [ ] Rozszerzenie walidacji i reguł biznesowych.
-- [ ] Automatyczne generowanie identyfikatorów encji.
-- [ ] Rozbudowa filtrowania sal według wyposażenia i budynku.
-- [ ] Implementacja trwałego prze
+---
+
+## 📄 Licencja
+
+Informacje dotyczące licencji znajdują się w pliku [LICENSE.txt](LICENSE.txt).

@@ -7,6 +7,7 @@ namespace AuditoriumHub.ServiceAbstractions.Services
         void DodajSale(Sala sala);
         void EdytujSale(Sala sala);
         void UsunSale(int salaId);
+        void DezaktywujSale(int salaId);
 
         Sala? PobierzSale(int salaId);
         List<Sala> PobierzWszystkieSale();
@@ -14,6 +15,14 @@ namespace AuditoriumHub.ServiceAbstractions.Services
         List<Sala> ZnajdzWolneSale(
             DateTime od,
             DateTime doDaty,
-            int pojemnosc);
+            int pojemnosc,
+            int? budynekId = null,
+            IReadOnlyDictionary<int, int>? wymaganeWyposazenie = null);
+
+        List<Sala> ZnajdzSale(
+            string? numer = null,
+            int? budynekId = null,
+            int? minimalnaPojemnosc = null,
+            bool? tylkoAktywne = null);
     }
 }

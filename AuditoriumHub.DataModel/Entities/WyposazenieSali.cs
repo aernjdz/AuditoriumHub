@@ -7,6 +7,8 @@ namespace AuditoriumHub.DataModel.Entities
         public int Id { get; set; }
         public int SalaId { get; set; }
         public int  WyposazenieId { get; set; }
+        public Sala? Sala { get; set; }
+        public Wyposazenie? Wyposazenie { get; set; }
         public int Ilosc { get; set; }
 
         public  void ZmienIlosc(int ilosc)

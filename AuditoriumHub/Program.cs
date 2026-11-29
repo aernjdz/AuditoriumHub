@@ -220,6 +220,26 @@ Test("Edycja sali", () =>
         "Nie zmieniono pojemności.");
 });
 
+Test("Odrzucenie zduplikowanego numeru sali w budynku", () =>
+{
+    OczekujWyjatku<InvalidOperationException>(() =>
+        salaService.DodajSale(new Sala
+        {
+            Id = 2,
+            Numer = " 101 ",
+            Pojemnosc = 20,
+            BudynekId = 1
+        }));
+});
+
+Test("Wyszukiwanie sal po numerze i pojemności", () =>
+{
+    var wynik = salaService.ZnajdzSale("10", 1, 30, true);
+
+    Sprawdz(wynik.Count == 1 && wynik[0].Id == 1,
+        "Nie znaleziono sali według filtrów.");
+});
+
 Test("Pobieranie sal budynku", () =>
 {
     var sale = budynekService.PobierzSaleBudynku(1);
@@ -311,6 +331,18 @@ Test("Przypisanie wyposażenia do sali", () =>
         "Nie przypisano wyposażenia.");
 });
 
+Test("Wyszukiwanie wolnej sali z wymaganym wyposażeniem", () =>
+{
+    var wynik = salaService.ZnajdzWolneSale(
+        od: new DateTime(2026, 12, 1, 10, 0, 0),
+        doDaty: new DateTime(2026, 12, 1, 12, 0, 0),
+        pojemnosc: 20,
+        budynekId: 1,
+        wymaganeWyposazenie: new Dictionary<int, int> { [1] = 2 });
+
+    Sprawdz(wynik.Count == 1, "Nie znaleziono sali z wymaganym wyposażeniem.");
+});
+
 Test("Odrzucenie ponownego przypisania", () =>
 {
     OczekujWyjatku<InvalidOperationException>(() =>
@@ -349,6 +381,18 @@ Test("Tworzenie rezerwacji", () =>
         rezerwacjaService.PobierzRezerwacje(1)?.Status
             == StatusRezerwacji.Aktywna,
         "Rezerwacja nie jest aktywna.");
+});
+
+Test("Blokowanie zmniejszenia pojemności sali z rezerwacją", () =>
+{
+    OczekujWyjatku<InvalidOperationException>(() =>
+        salaService.EdytujSale(new Sala
+        {
+            Id = 1,
+            Numer = "101",
+            Pojemnosc = 20,
+            BudynekId = 1
+        }));
 });
 
 var rezerwacja2 = new Rezerwacja
@@ -508,6 +552,15 @@ Test("Dezaktywowanie użytkownika", () =>
         uzytkownikService.PobierzUzytkownika(1)?
             .CzyAktywny == false,
         "Użytkownik nadal jest aktywny.");
+});
+
+Test("Dezaktywowanie sali", () =>
+{
+    salaService.DezaktywujSale(1);
+
+    Sprawdz(
+        salaService.PobierzSale(1)?.CzyAktywna == false,
+        "Sala nadal jest aktywna.");
 });
 
 Test("Usuwanie wyposażenia z sali", () =>

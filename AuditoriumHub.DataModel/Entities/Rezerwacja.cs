@@ -8,6 +8,7 @@ namespace AuditoriumHub.DataModel.Entities
         public int Id { get; set; }
         public int SalaId { get; set; }
         public int UzytkownikId { get; set; }
+        public Sala? Sala { get; set; }
         public DateTime DataOd { get; set; }
         public DateTime DataDo { get; set; }
         public string Cel { get; set; } = string.Empty;

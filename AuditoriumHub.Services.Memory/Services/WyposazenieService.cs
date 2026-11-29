@@ -107,6 +107,11 @@ namespace AuditoriumHub.Services.Memory.Services
                 Ilosc = ilosc
             };
 
+            przypisanie.Sala = _unitOfWork.Sale.GetById(salaId);
+            przypisanie.Wyposazenie = _unitOfWork.Wyposazenia.GetById(wyposazenieId);
+            przypisanie.Sala!.WyposazenieSal.Add(przypisanie);
+            przypisanie.Wyposazenie!.WyposazenieSal.Add(przypisanie);
+
             _unitOfWork.WyposazenieSali.Add(przypisanie);
             _unitOfWork.SaveChanges();
         }
@@ -123,6 +128,8 @@ namespace AuditoriumHub.Services.Memory.Services
                 throw new InvalidOperationException(
                     "Wyposażenie nie jest przypisane do sali.");
 
+            przypisanie.Sala?.WyposazenieSal.Remove(przypisanie);
+            przypisanie.Wyposazenie?.WyposazenieSal.Remove(przypisanie);
             _unitOfWork.WyposazenieSali.Delete(przypisanie.Id);
             _unitOfWork.SaveChanges();
         }

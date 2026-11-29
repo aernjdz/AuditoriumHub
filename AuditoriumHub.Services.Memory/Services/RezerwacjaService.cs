@@ -44,6 +44,9 @@ namespace AuditoriumHub.Services.Memory.Services
             if (SprawdzKonflikt(rezerwacja.SalaId, rezerwacja.DataOd, rezerwacja.DataDo)) throw new InvalidOperationException(
                 $"Sala o Id {rezerwacja.SalaId} jest już zarezerwowana w tym przedziale czasu.");
             rezerwacja.Status = StatusRezerwacji.Aktywna;
+            rezerwacja.Sala = sala;
+            if (!sala.Rezerwacje.Contains(rezerwacja))
+                sala.Rezerwacje.Add(rezerwacja);
             _unitOfWork.Rezerwacje.Add(rezerwacja);
             _unitOfWork.SaveChanges();
         }
@@ -79,6 +82,8 @@ namespace AuditoriumHub.Services.Memory.Services
                 throw new InvalidOperationException(
                     "Wybrana sala jest nieaktywna.");
 
+            var poprzedniaSala = _unitOfWork.Sale.GetById(existing.SalaId);
+
          
             bool konflikt = _unitOfWork.Rezerwacje.GetAll()
                 .Any(r =>
@@ -94,6 +99,11 @@ namespace AuditoriumHub.Services.Memory.Services
 
            
             existing.SalaId = rezerwacja.SalaId;
+            if (poprzedniaSala != null && poprzedniaSala.Id != sala.Id)
+                poprzedniaSala.Rezerwacje.Remove(existing);
+            existing.Sala = sala;
+            if (!sala.Rezerwacje.Contains(existing))
+                sala.Rezerwacje.Add(existing);
             existing.ZmienTermin(rezerwacja.DataOd, rezerwacja.DataDo);
             existing.Cel = rezerwacja.Cel;
 

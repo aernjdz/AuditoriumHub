@@ -3,11 +3,12 @@ using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
 using AuditoriumHub.DataModel.Enums;
 
-
 namespace AuditoriumHub.Services.Memory.Services
 {
     public class SalaService : ISalaService
     {
+        public const int MaksymalnaDlugoscNumeru = 20;
+
         private readonly IUnitOfWork _unitOfWork;
 
         public SalaService(IUnitOfWork unitOfWork)
@@ -17,44 +18,88 @@ namespace AuditoriumHub.Services.Memory.Services
 
         public void DodajSale(Sala sala)
         {
-            if (_unitOfWork.Budynki.GetById(sala.BudynekId) == null)
-                throw new InvalidOperationException(
-                    "Budynek o podanym ID nie istnieje.");
-            if (string.IsNullOrWhiteSpace(sala.Numer))
-                throw new ArgumentException(
-                    "Numer sali nie może być pusty.");
-            if (sala.Pojemnosc <= 0) throw new ArgumentException("Pojemność sali musi być większa od zera.");
+            WalidujSale(sala);
+
+            var budynek = _unitOfWork.Budynki.GetById(sala.BudynekId)!;
+            PowiazZBudynkiem(sala, budynek);
+
             _unitOfWork.Sale.Add(sala);
             _unitOfWork.SaveChanges();
         }
 
         public void EdytujSale(Sala sala)
         {
-            if (_unitOfWork.Budynki.GetById(sala.BudynekId) == null)
+            ArgumentNullException.ThrowIfNull(sala, nameof(sala));
+
+            var existing = _unitOfWork.Sale.GetById(sala.Id);
+            if (existing == null)
+                throw new InvalidOperationException($"Sala o Id {sala.Id} nie istnieje.");
+
+            var aktywneRezerwacje = MaAktywneRezerwacje(sala.Id);
+            if (aktywneRezerwacje &&
+                (existing.BudynekId != sala.BudynekId ||
+                 existing.CzyAktywna != sala.CzyAktywna ||
+                 sala.Pojemnosc < existing.Pojemnosc))
+            {
                 throw new InvalidOperationException(
-                    "Budynek o podanym ID nie istnieje.");
-            if (string.IsNullOrWhiteSpace(sala.Numer))
-                throw new ArgumentException(
-                    "Numer sali nie może być pusty.");
-            if (sala.Pojemnosc <= 0) throw new ArgumentException("Pojemność sali musi być większa od zera.");
-            _unitOfWork.Sale.Update(sala);
+                    "Nie można zmienić budynku, statusu ani zmniejszyć pojemności sali z aktywnymi rezerwacjami.");
+            }
+
+            WalidujSale(sala, sala.Id);
+
+            var staryBudynek = _unitOfWork.Budynki.GetById(existing.BudynekId);
+            var nowyBudynek = _unitOfWork.Budynki.GetById(sala.BudynekId)!;
+
+            if (staryBudynek != null && staryBudynek.Id != nowyBudynek.Id)
+                staryBudynek.Sale.Remove(existing);
+
+            existing.Numer = sala.Numer.Trim();
+            existing.Pojemnosc = sala.Pojemnosc;
+            existing.CzyAktywna = sala.CzyAktywna;
+            existing.BudynekId = sala.BudynekId;
+            PowiazZBudynkiem(existing, nowyBudynek);
+
             _unitOfWork.SaveChanges();
         }
 
-        
-
         public void UsunSale(int salaId)
         {
-            bool maAktywneRezerwacje =
-         _unitOfWork.Rezerwacje.GetAll()
-             .Any(r => r.SalaId == salaId &&
-                       r.Status == StatusRezerwacji.Aktywna);
+            var sala = _unitOfWork.Sale.GetById(salaId);
+            if (sala == null)
+                throw new InvalidOperationException($"Sala o Id {salaId} nie istnieje.");
 
-            if (maAktywneRezerwacje)
+            var rezerwacje = _unitOfWork.Rezerwacje.GetAll()
+                .Where(r => r.SalaId == salaId)
+                .ToList();
+
+            if (rezerwacje.Any())
                 throw new InvalidOperationException(
-                    "Nie można usunąć sali z aktywnymi rezerwacjami.");
+                    "Nie można usunąć sali posiadającej rezerwacje, także anulowane.");
+
+            var rezerwacjaIds = rezerwacje.Select(r => r.Id)
+                .Concat(sala.Rezerwacje.Select(r => r.Id))
+                .ToHashSet();
+            if (_unitOfWork.HistoriaRezerwacji.GetAll()
+                    .Any(h => rezerwacjaIds.Contains(h.RezerwacjaId)))
+            {
+                throw new InvalidOperationException(
+                    "Nie można usunąć sali posiadającej historię rezerwacji.");
+            }
+
+            if (_unitOfWork.WyposazenieSali.GetAll().Any(w => w.SalaId == salaId))
+                throw new InvalidOperationException(
+                    "Nie można usunąć sali z przypisanym wyposażeniem.");
 
             _unitOfWork.Sale.Delete(salaId);
+            var budynek = _unitOfWork.Budynki.GetById(sala.BudynekId);
+            budynek?.Sale.Remove(sala);
+            _unitOfWork.SaveChanges();
+        }
+
+        public void DezaktywujSale(int salaId)
+        {
+            var sala = PobierzSaleLubWyjatek(salaId);
+            sala.CzyAktywna = false;
             _unitOfWork.SaveChanges();
         }
 
@@ -68,98 +113,118 @@ namespace AuditoriumHub.Services.Memory.Services
             return _unitOfWork.Sale.GetAll();
         }
 
-        public List<Sala> ZnajdzWolneSale(DateTime od, DateTime doDaty, int pojemnosc)
+        public List<Sala> ZnajdzSale(
+            string? numer = null,
+            int? budynekId = null,
+            int? minimalnaPojemnosc = null,
+            bool? tylkoAktywne = null)
         {
-            if(od >= doDaty) throw new ArgumentException("Data początkowa musi być wcześniejsza niż data końcowa.");
+            if (budynekId.HasValue && _unitOfWork.Budynki.GetById(budynekId.Value) == null)
+                throw new InvalidOperationException("Budynek o podanym ID nie istnieje.");
 
-            if(pojemnosc <= 0) throw new ArgumentException("Pojemność sali musi być większa od zera.");
+            if (minimalnaPojemnosc is <= 0)
+                throw new ArgumentException("Minimalna pojemność musi być większa od zera.", nameof(minimalnaPojemnosc));
+
+            var wynik = _unitOfWork.Sale.GetAll().AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(numer))
+            {
+                var szukanyNumer = numer.Trim();
+                wynik = wynik.Where(s => s.Numer.Contains(szukanyNumer, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (budynekId.HasValue)
+                wynik = wynik.Where(s => s.BudynekId == budynekId.Value);
+            if (minimalnaPojemnosc.HasValue)
+                wynik = wynik.Where(s => s.Pojemnosc >= minimalnaPojemnosc.Value);
+            if (tylkoAktywne.HasValue)
+                wynik = wynik.Where(s => s.CzyAktywna == tylkoAktywne.Value);
+
+            return wynik.OrderBy(s => s.Numer).ToList();
+        }
+
+        public List<Sala> ZnajdzWolneSale(
+            DateTime od,
+            DateTime doDaty,
+            int pojemnosc,
+            int? budynekId = null,
+            IReadOnlyDictionary<int, int>? wymaganeWyposazenie = null)
+        {
+            if (od >= doDaty)
+                throw new ArgumentException("Data początkowa musi być wcześniejsza niż data końcowa.");
+            if (pojemnosc <= 0)
+                throw new ArgumentException("Pojemność sali musi być większa od zera.", nameof(pojemnosc));
+            if (budynekId.HasValue && _unitOfWork.Budynki.GetById(budynekId.Value) == null)
+                throw new InvalidOperationException("Budynek o podanym ID nie istnieje.");
+
+            var wymagania = wymaganeWyposazenie ?? new Dictionary<int, int>();
+            if (wymagania.Any(w => w.Key <= 0 || w.Value <= 0))
+                throw new ArgumentException("Id wyposażenia i wymagane ilości muszą być większe od zera.", nameof(wymaganeWyposazenie));
 
             var rezerwacje = _unitOfWork.Rezerwacje.GetAll();
+            var przypisania = _unitOfWork.WyposazenieSali.GetAll();
 
             return _unitOfWork.Sale.GetAll()
                 .Where(s => s.CzyAktywna)
+                .Where(s => !budynekId.HasValue || s.BudynekId == budynekId.Value)
                 .Where(s => s.Pojemnosc >= pojemnosc)
                 .Where(s => !rezerwacje.Any(r =>
-                  r.SalaId == s.Id &&
+                    r.SalaId == s.Id &&
                     r.Status == StatusRezerwacji.Aktywna &&
-                    od < r.DataDo &&
-                    r.DataOd < doDaty
+                    od < r.DataDo && r.DataOd < doDaty))
+                .Where(s => wymagania.All(wymaganie => przypisania.Any(w =>
+                    w.SalaId == s.Id &&
+                    w.WyposazenieId == wymaganie.Key &&
+                    w.Ilosc >= wymaganie.Value)))
+                .OrderBy(s => s.Numer)
+                .ToList();
+        }
 
-                )).ToList();
+        private void WalidujSale(Sala sala, int? aktualizowaneId = null)
+        {
+            ArgumentNullException.ThrowIfNull(sala, nameof(sala));
 
+            if (_unitOfWork.Budynki.GetById(sala.BudynekId) == null)
+                throw new InvalidOperationException("Budynek o podanym ID nie istnieje.");
+            if (string.IsNullOrWhiteSpace(sala.Numer))
+                throw new ArgumentException("Numer sali nie może być pusty.", nameof(sala));
+
+            var numer = sala.Numer.Trim();
+            if (numer.Length > MaksymalnaDlugoscNumeru)
+                throw new ArgumentException(
+                    $"Numer sali nie może przekraczać {MaksymalnaDlugoscNumeru} znaków.", nameof(sala));
+            if (sala.Pojemnosc <= 0)
+                throw new ArgumentException("Pojemność sali musi być większa od zera.", nameof(sala));
+
+            if (_unitOfWork.Sale.GetAll().Any(s =>
+                    s.Id != aktualizowaneId &&
+                    s.BudynekId == sala.BudynekId &&
+                    string.Equals(s.Numer.Trim(), numer, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    "Sala o takim numerze już istnieje w tym budynku.");
+            }
+
+            sala.Numer = numer;
+        }
+
+        private bool MaAktywneRezerwacje(int salaId)
+        {
+            return _unitOfWork.Rezerwacje.GetAll().Any(r =>
+                r.SalaId == salaId && r.Status == StatusRezerwacji.Aktywna);
+        }
+
+        private Sala PobierzSaleLubWyjatek(int salaId)
+        {
+            return _unitOfWork.Sale.GetById(salaId)
+                ?? throw new InvalidOperationException($"Sala o Id {salaId} nie istnieje.");
+        }
+
+        private static void PowiazZBudynkiem(Sala sala, Budynek budynek)
+        {
+            sala.BudynekId = budynek.Id;
+            sala.Budynek = budynek;
+            if (!budynek.Sale.Contains(sala))
+                budynek.Sale.Add(sala);
         }
     }
 }
-
-/*
- * TODO: SalaService - przyszłe usprawnienia
- *
- * 1. Dodać ArgumentNullException.ThrowIfNull(sala)
- *    w metodach DodajSale() i EdytujSale().
- *
- * 2. Sprawdzać unikalność numeru sali w obrębie budynku.
- *    Dwie sale nie mogą mieć tego samego numeru
- *    w tym samym budynku.
- *    Podczas edycji pomijać salę o aktualnym Id.
- *
- * 3. Wydzielić wspólną walidację sali do osobnej
- *    metody, aby uniknąć powtarzania kodu.
- *
- * 4. Rozszerzyć walidację:
- *    - maksymalna długość numeru sali,
- *    - poprawność pojemności,
- *    - poprawność BudynekId.
- *
- * 5. Zabezpieczyć EdytujSale() przed zmianami,
- *    które mogą naruszyć istniejące rezerwacje.
- *    Sprawdzać np. zmianę budynku i dezaktywację sali.
- *    Określić zasady zmniejszania pojemności.
- *
- * 6. Rozszerzyć UsunSale().
- *    Obecnie sprawdzane są tylko aktywne rezerwacje.
- *    Należy uwzględnić również anulowane rezerwacje,
- *    historię rezerwacji i przypisane wyposażenie.
- *    Rozważyć dezaktywację zamiast usuwania sali.
- *
- * 7. Zapewnić spójność relacji:
- *    - Sala.BudynekId i Sala.Budynek,
- *    - Budynek.Sale,
- *    - Sala.Rezerwacje,
- *    - Sala.WyposazenieSal.
- *
- * 8. Rozszerzyć ZnajdzWolneSale() o filtrowanie:
- *    - według budynku,
- *    - według wymaganego wyposażenia,
- *    - według dostępności wyposażenia
- *      w określonej ilości.
- *
- * 9. Dodać wyszukiwanie sal według numeru,
- *    budynku, pojemności i statusu aktywności.
- *
- * 10. Rozważyć bezpieczniejszy mechanizm aktualizacji.
- *     Obecnie RepositoryMemory<T> przechowuje
- *     referencje do obiektów, więc mogą być one
- *     modyfikowane bez wywołania Update().
- *
- * 11. Podczas przejścia na PostgreSQL + EF Core:
- *     - skonfigurować relacje i klucze obce,
- *     - dodać unikalny indeks na (BudynekId, Numer),
- *     - skonfigurować zasady usuwania powiązanych danych,
- *     - wykorzystać Change Tracking i transakcje,
- *     - rozważyć metody asynchroniczne.
- *
- * 12. Dodać testy jednostkowe:
- *     - dodawanie sali do nieistniejącego budynku,
- *     - dodawanie sali z pustym numerem,
- *     - dodawanie sali z nieprawidłową pojemnością,
- *     - dodawanie dwóch sal o tym samym numerze,
- *     - edycja sali z aktywnymi rezerwacjami,
- *     - usuwanie sali z aktywną rezerwacją,
- *     - usuwanie sali z historią rezerwacji,
- *     - wyszukiwanie wolnych sal,
- *     - pomijanie anulowanych rezerwacji,
- *     - pomijanie nieaktywnych sal,
- *     - rezerwacje z sąsiadującymi terminami,
- *     - rezerwacje z częściowo nakładającymi
- *       się przedziałami czasu.
- */

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	<OutputType>WinExe</OutputType>
+	<TargetFramework>net10.0-windows</TargetFramework>
+	<UseWPF>true</UseWPF>
+	<ImplicitUsings>enable</ImplicitUsings>
+	<Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+	<PackageReference Include="Serilog" Version="4.3.0" />
+	<PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
+	<PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<ProjectReference Include="..\AuditoriumHub.DataAccess.Memory\AuditoriumHub.DataAccess.Memory.csproj" />
+	<ProjectReference Include="..\AuditoriumHub.DataModel\AuditoriumHub.DataModel.csproj" />
+	<ProjectReference Include="..\AuditoriumHub.ServiceAbstractions\AuditoriumHub.ServiceAbstractions.csproj" />
+	<ProjectReference Include="..\AuditoriumHub.Services.Memory\AuditoriumHub.Services.Memory.csproj" />
+  </ItemGroup>
+
+</Project>

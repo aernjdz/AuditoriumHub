@@ -2,16 +2,20 @@
 using AuditoriumHub.DataModel.Enums;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
     public class HarmonogramService : IHarmonogramService
     {
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<HarmonogramService> _logger;
 
-        public HarmonogramService(IUnitOfWork unitOfWork)
+        public HarmonogramService(IUnitOfWork unitOfWork, ILogger<HarmonogramService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<HarmonogramService>.Instance;
         }
 
         public List<Rezerwacja> PobierzDzienny(
@@ -207,10 +211,12 @@ namespace AuditoriumHub.Services.Memory.Services
                 ? rezerwacje.OrderByDescending(r => r.DataOd).ThenByDescending(r => r.Id)
                 : rezerwacje.OrderBy(r => r.DataOd).ThenBy(r => r.Id);
 
-            return posortowane
+            var wynik = posortowane
                 .Skip((numerStrony - 1) * rozmiarStrony)
                 .Take(rozmiarStrony)
                 .ToList();
+            _logger.LogDebug("Loaded {ReservationCount} schedule entries for page {PageNumber}", wynik.Count, numerStrony);
+            return wynik;
         }
 
         private void SprawdzBudynek(int? budynekId)

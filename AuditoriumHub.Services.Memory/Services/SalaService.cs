@@ -2,6 +2,8 @@
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
 using AuditoriumHub.DataModel.Enums;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
@@ -10,10 +12,12 @@ namespace AuditoriumHub.Services.Memory.Services
         public const int MaksymalnaDlugoscNumeru = 20;
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<SalaService> _logger;
 
-        public SalaService(IUnitOfWork unitOfWork)
+        public SalaService(IUnitOfWork unitOfWork, ILogger<SalaService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<SalaService>.Instance;
         }
 
         public void DodajSale(Sala sala)
@@ -25,6 +29,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Sale.Add(sala);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Created room {RoomId} in building {BuildingId}", sala.Id, sala.BudynekId);
         }
 
         public void EdytujSale(Sala sala)
@@ -60,6 +65,7 @@ namespace AuditoriumHub.Services.Memory.Services
             PowiazZBudynkiem(existing, nowyBudynek);
 
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Updated room {RoomId}", existing.Id);
         }
 
         public void UsunSale(int salaId)
@@ -94,6 +100,7 @@ namespace AuditoriumHub.Services.Memory.Services
             var budynek = _unitOfWork.Budynki.GetById(sala.BudynekId);
             budynek?.Sale.Remove(sala);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deleted room {RoomId}", salaId);
         }
 
         public void DezaktywujSale(int salaId)
@@ -101,6 +108,7 @@ namespace AuditoriumHub.Services.Memory.Services
             var sala = PobierzSaleLubWyjatek(salaId);
             sala.CzyAktywna = false;
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deactivated room {RoomId}", salaId);
         }
 
         public Sala? PobierzSale(int salaId)

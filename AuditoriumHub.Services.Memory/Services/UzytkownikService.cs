@@ -2,6 +2,8 @@
 using AuditoriumHub.DataModel.Entities.Users;
 using AuditoriumHub.ServiceAbstractions.Services;
 using AuditoriumHub.ServiceAbstractions.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
@@ -16,10 +18,12 @@ namespace AuditoriumHub.Services.Memory.Services
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<UzytkownikService> _logger;
 
-        public UzytkownikService(IUnitOfWork unitOfWork)
+        public UzytkownikService(IUnitOfWork unitOfWork, ILogger<UzytkownikService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<UzytkownikService>.Instance;
         }
 
         public void DodajUzytkownika(Uzytkownik uzytkownik)
@@ -32,6 +36,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Uzytkownicy.Add(uzytkownik);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Created user {UserId} with role {Role}", uzytkownik.Id, uzytkownik.GetType().Name);
         }
 
         public void EdytujUzytkownika(Uzytkownik uzytkownik)
@@ -48,7 +53,9 @@ namespace AuditoriumHub.Services.Memory.Services
             existing.Imie = uzytkownik.Imie.Trim();
             existing.Nazwisko = uzytkownik.Nazwisko.Trim();
             existing.Email = NormalizujEmail(uzytkownik.Email);
+            existing.PasswordHash = uzytkownik.PasswordHash;
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Updated user {UserId}", existing.Id);
         }
 
         public void UsunUzytkownika(int id)
@@ -67,6 +74,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Uzytkownicy.Delete(id);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deleted user {UserId}", id);
         }
 
         public void DezaktywujUzytkownika(int id)
@@ -74,6 +82,7 @@ namespace AuditoriumHub.Services.Memory.Services
             var existing = PobierzIstniejacego(id);
             existing.Dezaktywuj();
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deactivated user {UserId}", id);
         }
 
         public void AktywujUzytkownika(int id)
@@ -81,6 +90,7 @@ namespace AuditoriumHub.Services.Memory.Services
             var existing = PobierzIstniejacego(id);
             existing.CzyAktywny = true;
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Activated user {UserId}", id);
         }
 
         public void ZmienRole(int id, string rola)
@@ -99,10 +109,12 @@ namespace AuditoriumHub.Services.Memory.Services
             zmieniony.Imie = existing.Imie;
             zmieniony.Nazwisko = existing.Nazwisko;
             zmieniony.Email = existing.Email;
+            zmieniony.PasswordHash = existing.PasswordHash;
             zmieniony.CzyAktywny = existing.CzyAktywny;
 
             _unitOfWork.Uzytkownicy.Update(zmieniony);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Changed role for user {UserId} to {Role}", id, nowaRola.Name);
         }
 
         public Uzytkownik? PobierzUzytkownika(int id)

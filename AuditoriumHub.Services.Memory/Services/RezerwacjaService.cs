@@ -3,6 +3,8 @@ using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.DataModel.Enums;
 using AuditoriumHub.DataModel.Entities;
 using AuditoriumHub.DataModel.Entities.Users;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
@@ -11,10 +13,12 @@ namespace AuditoriumHub.Services.Memory.Services
         public const int MaksymalnaDlugoscCelu = 500;
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<RezerwacjaService> _logger;
 
-        public RezerwacjaService(IUnitOfWork unitOfWork)
+        public RezerwacjaService(IUnitOfWork unitOfWork, ILogger<RezerwacjaService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<RezerwacjaService>.Instance;
         }
 
         public bool SprawdzKonflikt(int salaId, DateTime od, DateTime doDaty)
@@ -40,23 +44,29 @@ namespace AuditoriumHub.Services.Memory.Services
 
             WalidujRezerwacje(rezerwacja);
             if (SprawdzKonflikt(rezerwacja.SalaId, rezerwacja.DataOd, rezerwacja.DataDo))
+            {
+                _logger.LogWarning("Rejected reservation due to a time conflict for room {RoomId}", rezerwacja.SalaId);
                 throw new InvalidOperationException(
                     $"Sala o Id {rezerwacja.SalaId} jest już zarezerwowana w tym przedziale czasu.");
+            }
+
+            rezerwacja.Status = StatusRezerwacji.Aktywna;
+            rezerwacja.Sala = sala;
+            _unitOfWork.Rezerwacje.Add(rezerwacja);
 
             var historia = UtworzHistorie(
                 rezerwacja.Id,
                 wykonujacy.Id,
                 "UTWORZENIE",
                 $"Utworzono rezerwację sali {rezerwacja.SalaId}.");
-
-            rezerwacja.Status = StatusRezerwacji.Aktywna;
-            rezerwacja.Sala = sala;
-            _unitOfWork.Rezerwacje.Add(rezerwacja);
+            historia.RezerwacjaId = rezerwacja.Id;
+            historia.Rezerwacja = rezerwacja;
             DodajHistorie(historia);
             if (!sala.Rezerwacje.Contains(rezerwacja))
                 sala.Rezerwacje.Add(rezerwacja);
 
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Created reservation {ReservationId} for room {RoomId}", rezerwacja.Id, rezerwacja.SalaId);
         }
 
         public void EdytujRezerwacje(
@@ -110,6 +120,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             DodajHistorie(historia);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Updated reservation {ReservationId}", existing.Id);
         }
 
         public void AnulujRezerwacje(
@@ -136,6 +147,7 @@ namespace AuditoriumHub.Services.Memory.Services
             existing.Anuluj();
             DodajHistorie(historia);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Cancelled reservation {ReservationId}", rezerwacjaId);
         }
 
         public Rezerwacja? PobierzRezerwacje(int rezerwacjaId)
@@ -209,7 +221,6 @@ namespace AuditoriumHub.Services.Memory.Services
         {
             return new HistoriaRezerwacji
             {
-                Id = GenerujNoweIdHistorii(),
                 RezerwacjaId = rezerwacjaId,
                 UzytkownikId = uzytkownikId,
                 DataZmiany = DateTime.UtcNow,
@@ -223,13 +234,6 @@ namespace AuditoriumHub.Services.Memory.Services
             _unitOfWork.HistoriaRezerwacji.Add(historia);
         }
 
-        private int GenerujNoweIdHistorii()
-        {
-            return _unitOfWork.HistoriaRezerwacji.GetAll()
-                .Select(h => h.Id)
-                .DefaultIfEmpty(0)
-                .Max() + 1;
-        }
     }
 }
 

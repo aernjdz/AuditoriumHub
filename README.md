@@ -74,9 +74,10 @@ Głównym założeniem projektu jest oddzielenie logiki biznesowej od warstwy do
 | C# | Język programowania |
 | .NET 10 | Platforma aplikacji |
 | LINQ | Filtrowanie i przetwarzanie danych |
+| Entity Framework Core 10 | ORM i trwały dostęp do danych |
+| Microsoft SQL Server | Relacyjna baza danych aplikacji |
 | Visual Studio | Środowisko programistyczne |
 | Git & GitHub | Kontrola wersji |
-| In-Memory Storage | Przechowywanie danych podczas działania aplikacji |
 
 ## 🏗️ Architektura projektu
 
@@ -87,8 +88,8 @@ Projekt wykorzystuje architekturę warstwową, w której poszczególne komponent
 | **AuditoriumHub** | Aplikacja konsolowa i testy integracyjne |
 | **AuditoriumHub.DataModel** | Encje, relacje i typy wyliczeniowe |
 | **AuditoriumHub.ServiceAbstractions** | Interfejsy usług i repozytoriów |
-| **AuditoriumHub.DataAccess.Memory** | Implementacja dostępu do danych w pamięci |
-| **AuditoriumHub.Services.Memory** | Implementacja logiki biznesowej |
+| **AuditoriumHub.DataAccess.Memory** | Implementacje dostępu do danych w pamięci i EF Core/SQL Server |
+| **AuditoriumHub.Services.Memory** | Logika biznesowa współdzielona przez oba magazyny |
 
 ### Zastosowane wzorce i zasady
 
@@ -121,9 +122,9 @@ Działanie systemu zostało sprawdzone za pomocą testów integracyjnych urucham
 
 | Wynik | Liczba |
 |---|---:|
-| ✅ Testy zaliczone | 35 |
+| ✅ Testy zaliczone | 37 |
 | ❌ Testy niezaliczone | 0 |
-| Łącznie | 35 |
+| Łącznie | 37 |
 
 Przetestowane zostały między innymi operacje CRUD, walidacja danych, wykrywanie konfliktów rezerwacji, obsługa anulowania, generowanie harmonogramów oraz ochrona powiązanych danych.
 
@@ -159,9 +160,18 @@ Testy obejmują wybrane scenariusze działania systemu i nie zastępują pełneg
 
 `dotnet run --project AuditoriumHub`
 
-### Ważne
+### Baza danych, logowanie i dane demonstracyjne
 
-Aktualna implementacja wykorzystuje przechowywanie danych w pamięci operacyjnej. Dane nie są trwale zapisywane i zostają utracone po zakończeniu działania aplikacji.
+Aplikacja używa SQL Server LocalDB (`(localdb)\MSSQLLocalDB`) domyślnie. Schemat jest tworzony automatycznie przy pierwszym uruchomieniu, a przykładowe rekordy są dodawane tylko do pustej bazy. Dla innego serwera ustaw zmienną środowiskową `AUDITORIUMHUB_CONNECTION_STRING` na poprawny connection string SQL Server przed uruchomieniem.
+
+- Administrator: `anna.kowalska@auditoriumhub.pl` / `Admin123!`
+- Prowadzący: `piotr.nowak@auditoriumhub.pl` / `Prowadzacy123!`
+
+Hasła są przechowywane jako PBKDF2 hash. Zmień demonstracyjne hasła przed użyciem aplikacji w rzeczywistym środowisku.
+
+### Logowanie aplikacji
+
+Aplikacja używa Serilog do logowania zdarzeń uruchomienia, błędów, prób uwierzytelnienia, operacji CRUD i zapisów w bazie. W katalogu projektu powstaje folder `logs` z plikami `auditoriumhub-YYYYMMDD.log`; aplikacja wypisuje pełną ścieżkę folderu przy starcie. Dla wdrożenia lub innego miejsca zapisu ustaw zmienną środowiskową `AUDITORIUMHUB_LOG_DIRECTORY` (wartością ma być katalog nadrzędny, do którego aplikacja doda `logs`). Pliki dzienne starsze niż siedem dni są usuwane, a rozmiar pojedynczego pliku jest ograniczony do 10 MB. Folder `logs` jest pomijany przez Git zgodnie z `.gitignore`.
 
 ---
 
@@ -171,6 +181,6 @@ W kolejnych etapach planowane są:
 
 - [ ] Pełna implementacja historii rezerwacji.
 - [ ] Rozszerzenie walidacji i reguł biznesowych.
-- [ ] Automatyczne generowanie identyfikatorów encji.
+- [x] Automatyczne generowanie identyfikatorów encji.
 - [ ] Rozbudowa filtrowania sal według wyposażenia i budynku.
 - [ ] Implementacja trwałego prze

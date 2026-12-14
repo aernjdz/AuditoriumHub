@@ -8,10 +8,27 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Serilog" Version="4.3.0" />
+    <PackageReference Include="Serilog.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AuditoriumHub.DataAccess.Memory\AuditoriumHub.DataAccess.Memory.csproj" />
     <ProjectReference Include="..\AuditoriumHub.DataModel\AuditoriumHub.DataModel.csproj" />
     <ProjectReference Include="..\AuditoriumHub.ServiceAbstractions\AuditoriumHub.ServiceAbstractions.csproj" />
     <ProjectReference Include="..\AuditoriumHub.Services.Memory\AuditoriumHub.Services.Memory.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="MainWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </None>
   </ItemGroup>
 
 </Project>

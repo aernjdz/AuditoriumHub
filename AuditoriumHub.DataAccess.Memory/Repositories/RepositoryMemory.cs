@@ -22,10 +22,16 @@ namespace AuditoriumHub.DataAccess.Memory.Repositories
 
         public void Add(T entity)
         {
-            if (_items.Any(x => x.Id == entity.Id)) throw new InvalidOperationException($"Entity with Id {entity.Id} already exists.");
-            
-            _items.Add(entity);
+            ArgumentNullException.ThrowIfNull(entity);
+            if (entity.Id == 0)
+            {
+                entity.Id = _items.Select(item => item.Id).DefaultIfEmpty(0).Max() + 1;
+            }
 
+            if (_items.Any(item => item.Id == entity.Id))
+                throw new InvalidOperationException($"Entity with Id {entity.Id} already exists.");
+
+            _items.Add(entity);
         }
 
         public void Update(T entity)

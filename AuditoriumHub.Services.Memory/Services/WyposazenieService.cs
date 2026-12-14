@@ -1,6 +1,8 @@
 ﻿using AuditoriumHub.DataModel.Entities;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AuditoriumHub.Services.Memory.Services
 {
@@ -23,10 +25,12 @@ namespace AuditoriumHub.Services.Memory.Services
         public const int MaksymalnaDlugoscOpisu = 500;
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<WyposazenieService> _logger;
 
-        public WyposazenieService(IUnitOfWork unitOfWork)
+        public WyposazenieService(IUnitOfWork unitOfWork, ILogger<WyposazenieService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<WyposazenieService>.Instance;
         }
 
         public void DodajWyposazenie(Wyposazenie wyposazenie)
@@ -35,6 +39,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Wyposazenia.Add(wyposazenie);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Created equipment {EquipmentId}", wyposazenie.Id);
         }
 
         public void EdytujWyposazenie(Wyposazenie wyposazenie)
@@ -49,6 +54,7 @@ namespace AuditoriumHub.Services.Memory.Services
             existing.Nazwa = wyposazenie.Nazwa.Trim();
             existing.Opis = wyposazenie.Opis.Trim();
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Updated equipment {EquipmentId}", existing.Id);
         }
 
         public void UsunWyposazenie(int wyposazenieId)
@@ -65,6 +71,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Wyposazenia.Delete(wyposazenieId);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deleted equipment {EquipmentId}", wyposazenieId);
         }
 
         public Wyposazenie? PobierzWyposazenie(int wyposazenieId)
@@ -95,7 +102,6 @@ namespace AuditoriumHub.Services.Memory.Services
 
             var przypisanie = new WyposazenieSali
             {
-                Id = GenerujNoweIdPrzypisania(),
                 SalaId = salaId,
                 WyposazenieId = wyposazenieId,
                 Ilosc = ilosc,
@@ -107,6 +113,7 @@ namespace AuditoriumHub.Services.Memory.Services
             sala.WyposazenieSal.Add(przypisanie);
             wyposazenie.WyposazenieSal.Add(przypisanie);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Assigned equipment {EquipmentId} to room {RoomId} with quantity {Quantity}", wyposazenieId, salaId, ilosc);
         }
 
         public void ZmienIloscWyposazeniaWSali(
@@ -117,6 +124,7 @@ namespace AuditoriumHub.Services.Memory.Services
             var przypisanie = ZnajdzPrzypisanie(salaId, wyposazenieId);
             przypisanie.ZmienIlosc(ilosc);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Changed equipment {EquipmentId} quantity in room {RoomId} to {Quantity}", wyposazenieId, salaId, ilosc);
         }
 
         public void UsunWyposazenieZSali(int salaId, int wyposazenieId)
@@ -127,6 +135,7 @@ namespace AuditoriumHub.Services.Memory.Services
             przypisanie.Sala?.WyposazenieSal.Remove(przypisanie);
             przypisanie.Wyposazenie?.WyposazenieSal.Remove(przypisanie);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Removed equipment {EquipmentId} from room {RoomId}", wyposazenieId, salaId);
         }
 
         public List<WyposazenieSali> PobierzWyposazenieSali(int salaId)
@@ -222,12 +231,5 @@ namespace AuditoriumHub.Services.Memory.Services
                     "Wyposażenie nie jest przypisane do sali.");
         }
 
-        private int GenerujNoweIdPrzypisania()
-        {
-            return _unitOfWork.WyposazenieSali.GetAll()
-                .Select(w => w.Id)
-                .DefaultIfEmpty(0)
-                .Max() + 1;
-        }
     }
 }

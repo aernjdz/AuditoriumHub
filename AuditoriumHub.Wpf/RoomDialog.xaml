@@ -1,0 +1,31 @@
+<Window x:Class="AuditoriumHub.Wpf.RoomDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Sala" Width="420" Height="330" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" FontFamily="Segoe UI">
+    <Grid Margin="26">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+            <TextBlock Text="Numer sali" Margin="0,0,0,5"/>
+            <TextBox x:Name="NumberBox" Height="36" Padding="9,7"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Margin="0,0,0,6">
+            <TextBlock Text="Pojemność" Margin="0,0,0,5"/>
+            <TextBox x:Name="CapacityBox" Height="36" Padding="9,7"/>
+        </StackPanel>
+        <StackPanel Grid.Row="2">
+            <TextBlock Text="Budynek" Margin="0,0,0,5"/>
+            <ComboBox x:Name="BuildingCombo" Height="36" Padding="9,7" DisplayMemberPath="Nazwa" SelectedValuePath="Id"/>
+            <CheckBox x:Name="ActiveCheck" Content="Sala aktywna" IsChecked="True" Margin="0,10,0,0"/>
+        </StackPanel>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+            <Button Width="90" Height="34" Margin="0,0,8,0" Content="Anuluj" IsCancel="True"/>
+            <Button Width="90" Height="34" Content="Zapisz" IsDefault="True" Background="#437A6B" Foreground="White" BorderThickness="0" Click="Save_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

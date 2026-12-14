@@ -1,6 +1,9 @@
 ﻿using AuditoriumHub.DataModel.Entities;
 using AuditoriumHub.ServiceAbstractions.Repositories;
 using AuditoriumHub.ServiceAbstractions.Services;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace AuditoriumHub.Services.Memory.Services
 {
     public class BudynekService : IBudynekService
@@ -9,10 +12,12 @@ namespace AuditoriumHub.Services.Memory.Services
         public const int MaksymalnaDlugoscAdresu = 250;
 
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ILogger<BudynekService> _logger;
 
-        public BudynekService(IUnitOfWork unitOfWork)
+        public BudynekService(IUnitOfWork unitOfWork, ILogger<BudynekService>? logger = null)
         {
             _unitOfWork = unitOfWork;
+            _logger = logger ?? NullLogger<BudynekService>.Instance;
         }
 
         public void DodajBudynek(Budynek budynek)
@@ -21,6 +26,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Budynki.Add(budynek);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Created building {BuildingId}", budynek.Id);
         }
 
         public void EdytujBudynek(Budynek budynek)
@@ -39,6 +45,7 @@ namespace AuditoriumHub.Services.Memory.Services
             existing.Adres = budynek.Adres.Trim();
 
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Updated building {BuildingId}", existing.Id);
         }
 
         public void UsunBudynek(int budynekId)
@@ -58,6 +65,7 @@ namespace AuditoriumHub.Services.Memory.Services
 
             _unitOfWork.Budynki.Delete(budynekId);
             _unitOfWork.SaveChanges();
+            _logger.LogInformation("Deleted building {BuildingId}", budynekId);
         }
 
         public Budynek? PobierzBudynek(int budynekId)

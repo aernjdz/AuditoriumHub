@@ -9,6 +9,7 @@ namespace AuditoriumHub.DataModel.Entities.Users
 
         public string Nazwisko { get; set; } = string.Empty;
         public string Email { get; set; } = string.Empty;
+        public string PasswordHash { get; set; } = string.Empty;
         public bool CzyAktywny { get; set; } = true;
         public void Dezaktywuj() => CzyAktywny = false;
 
